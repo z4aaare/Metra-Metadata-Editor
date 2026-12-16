@@ -1,0 +1,111 @@
+# Changelog
+
+All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
+
+## [0.3.2] - 2026-12-17
+
+### Fixed
+- Scrolling was inconsistent. Several things made the page jump or lose touches:
+  - After saving an MP3 the cover card disappeared for a moment and the page jumped up, then back down.
+  - Groups you had opened closed again after every save (and when pressing Remove all / Undo), so the page suddenly got shorter.
+  - The photo preview card appeared only after the image decoded and pushed everything down. The space is now reserved at once.
+  - The embedded map captured touch gestures, so a swipe starting on it moved the map instead of the page. The map is now a static preview (use "Open in Maps" to explore).
+- Remove all / Undo no longer rebuilds the form, so text you already typed is kept.
+
+### Changed
+- The soft backdrop behind an opened picture is blurred once when the image loads instead of by a CSS filter on every frame (lighter on the GPU).
+
+### Added
+- **Smooth mode** in Settings: turns off backdrop blur, large shadows and the picture backdrop. It starts on automatically for phones that report 2 GB of RAM or less.
+- `docs/UPDATING.md` (how to ship updates with GitHub Copilot) and `docs/ROADMAP.md` (plan for more formats).
+
+## [0.3.1] - 2026-12-16
+
+### Fixed
+- Scrolling: scrolling now more comfort.
+- Image Preview: Clamp zoomed image panning to viewport bounds and lock background scroll behind open overlays.
+- Setting Menu: Fixed back menu scroll while open setting.
+- App Context Menu: Disable context menu.
+- Launcher icon: the "M" was far too big. It now has the same proportions as the logo inside the app and sits safely inside the adaptive-icon mask.
+- Settings → Appearance: the selected theme (Auto / Light / Dark) is now clearly highlighted.
+
+### Added
+- This changelog. Pushing a `v*` tag now builds the APK and publishes a GitHub Release using the matching section of this file as the notes.
+
+## [0.3.0] - 2026-12-16
+
+### Added
+- **MP3 editing, complete.** Title, artist, album, album artist, year, track, disc, genre, composer, comment, lyrics, copyright, publisher, BPM, key, ISRC, encoded by, subtitle, grouping and original artist. Existing ID3 data you do not touch is kept and the audio is never modified.
+- **Album cover:** add, change or remove the embedded cover (JPEG/PNG, up to 15 MB), with a live preview and Undo before saving.
+- **Star rating** control for photos (tap the same star again to clear).
+- **Choice chips** replace drop-downs for options such as metering mode, flash and white balance.
+- **Theme switch** in Settings: Auto (follows the phone), Light or Dark.
+- Genre suggestions, multi-line fields for lyrics and comments.
+- Android adaptive launcher icon (foreground, gradient background and monochrome layer for themed icons), copied explicitly in CI.
+- New README (with screenshots and the honest "projek gabut, open source, vibe coded" note) and an MIT `LICENSE`.
+
+### Changed
+- Image viewer backdrop is now a light/dark frosted glass instead of near-black; the page backdrop behind an opened picture is brighter.
+- Old ID3v1 data is shown read-only under "Legacy ID3v1". "Remove all" also works for MP3 tags.
+- Sample MP3 now carries real ID3v2 tags.
+
+### Fixed
+- Shutter speed no longer shows raw fractions such as `400/100000 sec.`; it now reads `1/250 sec.`.
+
+### Removed
+- The Hex editor (tab, byte editor and its Rust commands) was removed to keep the app small and simple.
+
+## [0.2.0] - 2026-12-15
+
+### Added
+- **Full JPEG EXIF editing.** Title, subject, rating, tags, comments, authors, copyright, date taken/acquired, camera maker/model, lens, F-stop, exposure, ISO, focal length, flash, white balance, resolution, GPS and more. Fields that are empty in the file are shown too, so you can fill them in. Unknown EXIF tags are kept.
+- Date/time pickers for date fields and a decimal keypad for GPS values.
+- **Map preview** (OpenStreetMap) for geotagged photos, plus "Open in Maps".
+- **Save** button always visible in the header, and a **Close file** button that asks before discarding changes.
+- New logo (in-app and launcher source).
+- Design tokens for radius and spacing, and `DESIGN.md` with a UX review and a 5-task usability script.
+
+### Changed
+- Scroll position is remembered per tab and survives saving.
+- The dock and the Save pill hide while the on-screen keyboard is open.
+- Empty groups start collapsed and show filled/total counts.
+
+### Fixed
+- The dock could disappear after choosing a value in a drop-down.
+
+## [0.1.0] - 2026-12-15
+
+First release under the name **Metra**: a mobile-first rewrite of the MetaForge prototype.
+
+### Added
+- English UI with a simple liquid-glass design (light and dark), bottom navigation, bottom sheets, safe-area support and Android back-button handling.
+- **Working-copy workflow:** files picked on Android (`content://`) are copied into the app, edited there, and exported with **Save a copy** (default) or **Overwrite original**. If Android blocks overwriting, Metra asks where to save a copy instead.
+- Image preview with tap-to-zoom (pinch, double-tap), generated through a binary IPC command.
+- PNG text fields and MP3 ID3v1 saving wired to the UI; "Remove all metadata" with Undo for JPEG, PNG and MP3.
+- Presets (for example a copyright preset) that only fill fields the format can store.
+- Native date/time pickers for timestamps and a read-only toggle.
+- GitHub Actions workflow that builds a small, signed, arm64-only release APK.
+- Unit tests for the Rust backend, a browser preview with a mock backend, `.gitignore` and README.
+
+### Changed
+- Renamed MetaForge to Metra (app id `dev.metra.editor`) and translated all backend messages to English.
+- Release profile tuned for size (LTO, `opt-level = "s"`, `panic = "abort"`, stripped); unused plugins and permissions removed; stricter content-security policy.
+- Searching bytes streams the file in chunks instead of loading it all into memory.
+
+### Fixed
+- Android could not open files at all (the backend only understood normal paths).
+- Fields that cannot be written (EXIF at the time) were shown as editable; they are now read-only.
+- Image preview was missing in the native app.
+- Sample JPEG/DNG buttons produced a plain binary file in the native app.
+
+### Removed
+- Google Maps iframe, unicode tab icons and the duplicate JavaScript EXIF/ID3 parsers.
+
+## [Prototype] - MetaForge (before Metra)
+
+Baseline this project started from.
+- Indonesian desktop-style UI with four tabs (Metadata, Properties, Hex, Lab).
+- Tauri 2 + Rust backend for file properties, PNG text, JPEG comment, MP3 ID3v1 and a hex editor.
+- Browser preview built on JavaScript copies of the EXIF/ID3 parsers.
+- Debug APK workflow.
+- Known gaps at that time: no Android file access, EXIF fields looked editable but were not saved, no image preview in the native app.

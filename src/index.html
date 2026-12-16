@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Metra</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg" aria-hidden="true"><img id="bg-img" alt="" /></div>
+
+  <header class="top glass">
+    <div class="brand">
+      <img class="logo" src="logo.svg" alt="" />
+      <div class="titles">
+        <h1 id="title">Metra</h1>
+        <p id="subtitle">Metadata editor</p>
+      </div>
+    </div>
+    <button class="icon-btn accent" id="btn-save" aria-label="Save" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-close" aria-label="Close file" hidden>
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-open" aria-label="Open file">
+      <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <main id="view">
+    <!-- Empty state -->
+    <section id="empty" class="empty card">
+      <img class="empty-logo" src="logo.svg" alt="" />
+      <h2>Open a file</h2>
+      <p>Photos, RAW, audio, PDF or any file. Edits are made on a safe working copy.</p>
+      <button class="btn primary" id="btn-open-big">Choose file</button>
+      <p class="hint">Tip: for full GPS &amp; EXIF, pick from <b>Files → Internal storage</b> rather than Recent/Photos.</p>
+      <div class="chips"><span>or try a sample</span>
+        <button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin">Binary</button>
+      </div>
+    </section>
+
+    <!-- Details -->
+    <section id="p-details" class="panel" hidden>
+      <button class="card preview" id="preview" hidden aria-label="View full image"><img id="preview-img" alt="" decoding="async" /><span class="pill-hint">Tap to zoom</span></button>
+      <div class="card cover" id="cover" hidden>
+        <div class="cover-art"><img id="cover-img" alt="Album cover" hidden /><span id="cover-empty">♪</span></div>
+        <div class="cover-side">
+          <h3>Album cover</h3><p class="note" id="cover-note"></p>
+          <div class="cover-btns"><button class="btn small primary" id="cover-pick">Change</button><button class="btn small" id="cover-remove">Remove</button></div>
+        </div>
+      </div>
+      <div class="card gps" id="gps" hidden>
+        <div class="row-head"><div><h3>Location</h3><p class="mono" id="gps-text"></p></div>
+        <button class="btn small" id="btn-maps">Open in Maps</button></div>
+      <iframe id="map" title="Map" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
+    </div>
+      <div class="card bar">
+        <div><h3 id="fmt-label">Details</h3><p class="mono" id="fmt-sub"></p></div>
+        <div class="bar-actions">
+          <button class="btn small" id="btn-presets">Presets</button>
+          <button class="btn small danger" id="btn-clear">Remove all</button>
+        </div>
+      </div>
+      <div class="card banner" id="clear-banner" hidden><span>All metadata will be removed when you save.</span><button class="btn small" id="btn-clear-undo">Undo</button></div>
+      <div id="groups"></div>
+      <button class="btn small ghost" id="btn-add-field" hidden>+ Add text field</button>
+      <p class="note" id="notes"></p>
+    </section>
+
+    <!-- Info -->
+    <section id="p-info" class="panel" hidden>
+      <div class="card"><h3>File</h3><div id="props"></div></div>
+      <div class="card">
+        <div class="row-head"><h3>Timestamps</h3><button class="btn small" id="btn-now">Set to now</button></div>
+        <label class="field"><span>Modified <em>(your local time)</em></span><input class="in" type="datetime-local" step="1" id="in-mtime" /></label>
+        <label class="field"><span>Accessed <em>(your local time)</em></span><input class="in" type="datetime-local" step="1" id="in-atime" /></label>
+        <label class="switch"><input type="checkbox" id="in-ro" /><span class="track"></span><span>Read-only</span></label>
+        <p class="note" id="ts-note"></p>
+      </div>
+    </section>
+
+  </main>
+
+  <button class="fab btn primary" id="fab" hidden>Save</button>
+
+  <nav class="dock glass" id="dock" aria-label="Sections">
+    <button data-tab="details" class="on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg><span>Details</span></button>
+    <button data-tab="info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span>Info</span></button>
+  </nav>
+
+  <!-- Overlays -->
+  <div class="scrim" id="scrim"></div>
+
+  <div class="sheet glass" id="sheet-save" role="dialog" aria-label="Save">
+    <i class="grab"></i><h2>Save changes</h2>
+    <p class="note" id="save-sub"></p>
+    <button class="btn primary block" id="save-copy">Save a copy</button>
+    <button class="btn block" id="save-over">Overwrite original</button>
+    <p class="note">A copy never touches your original file.</p>
+  </div>
+
+  <div class="sheet glass" id="sheet-discard" role="dialog" aria-label="Unsaved changes">
+    <i class="grab"></i><h2>Discard changes?</h2>
+    <p class="note" id="discard-sub"></p>
+    <button class="btn danger block" id="discard-yes">Discard &amp; continue</button>
+    <button class="btn block" id="discard-no">Keep editing</button>
+  </div>
+
+  <div class="sheet glass" id="sheet-presets" role="dialog" aria-label="Presets">
+    <i class="grab"></i><h2>Presets</h2>
+    <p class="note">Empty fields never overwrite existing values. Only fields this file format can store are applied.</p>
+    <div id="preset-list"></div>
+    <details class="newp"><summary>New preset</summary>
+      <input class="in" id="preset-name" placeholder="Preset name" />
+      <div id="preset-fields"></div>
+      <button class="btn primary block" id="preset-save">Save preset</button>
+    </details>
+  </div>
+
+  <div class="sheet glass" id="sheet-settings" role="dialog" aria-label="Settings">
+    <i class="grab"></i><h2>Settings</h2>
+    <label class="switch" id="backup-row"><input type="checkbox" id="opt-backup" checked /><span class="track"></span><span>Keep a .bak when overwriting</span></label>
+    <label class="switch"><input type="checkbox" id="opt-lite" /><span class="track"></span><span>Smooth mode <small class="note">(fewer blur effects, better on older phones)</small></span></label>
+    <h3>Appearance</h3>
+    <div class="seg wide" id="theme-seg"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+    <p class="note">Auto follows your phone's light/dark setting.</p>
+    <h3>Samples</h3>
+    <div class="chips left"><button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin">Binary</button></div>
+    <h3>Activity</h3>
+    <div class="log mono" id="log"></div>
+    <p class="note">Metra 0.3.2 · edits run locally, nothing leaves your device.</p>
+  </div>
+
+  <div class="lightbox" id="lightbox">
+    <div class="lb-stage" id="lb-stage"><img id="lb-img" alt="" draggable="false" /></div>
+    <button class="icon-btn glass lb-close" id="lb-close" aria-label="Close">✕</button>
+    <div class="glass lb-ctl"><button class="icon-btn" id="lb-out" aria-label="Zoom out">−</button><button class="btn small" id="lb-zoom">100%</button><button class="icon-btn" id="lb-in" aria-label="Zoom in">+</button></div>
+  </div>
+
+  <div class="toast glass" id="toast" role="status"></div>
+  <div class="busy glass" id="busy"><i></i>Working…</div>
+
+  <datalist id="genres"><option value="Blues"><option value="Classical"><option value="Country"><option value="Dance"><option value="Electronic"><option value="Folk"><option value="Funk"><option value="Hip-Hop"><option value="Jazz"><option value="Metal"><option value="Pop"><option value="Punk"><option value="R&amp;B"><option value="Reggae"><option value="Rock"><option value="Soul"><option value="Soundtrack"><option value="Indie"><option value="Dangdut"><option value="K-Pop"></datalist>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

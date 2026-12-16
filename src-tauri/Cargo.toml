@@ -1,0 +1,34 @@
+[package]
+name = "metra"
+version = "0.3.2"
+description = "Metadata & hex editor for Android and desktop"
+authors = ["Metra"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "metra_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+hex = "0.4"
+filetime = "0.2"
+id3 = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+# Small & fast release binaries (this is what keeps the APK light).
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
