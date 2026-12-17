@@ -92,7 +92,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 .preview img{width:100%;height:170px;object-fit:cover;border-radius:16px;display:block;background:var(--field)}
 .pill-hint{position:absolute;right:16px;bottom:16px;font-size:11px;font-weight:600;padding:4px 10px;border-radius:var(--r-pill);background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .gps{flex-direction:column;align-items:stretch}
-#map{pointer-events:none;width:100%;height:190px;border:0;border-radius:var(--r-field);margin-top:var(--sp-3);background:var(--field)}
+#map{width:100%;height:190px;border:0;border-radius:var(--r-field);margin-top:var(--sp-3);background:var(--field)}
 .gps,.bar,.banner,.row-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .bar-actions{display:flex;gap:6px}
 .banner{border-color:var(--danger)}
