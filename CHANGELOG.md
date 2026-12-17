@@ -9,7 +9,6 @@ All notable changes to Metra. Format based on [Keep a Changelog](https://keepach
   - After saving an MP3 the cover card disappeared for a moment and the page jumped up, then back down.
   - Groups you had opened closed again after every save (and when pressing Remove all / Undo), so the page suddenly got shorter.
   - The photo preview card appeared only after the image decoded and pushed everything down. The space is now reserved at once.
-  - The embedded map captured touch gestures, so a swipe starting on it moved the map instead of the page. The map is now a static preview (use "Open in Maps" to explore).
 - Remove all / Undo no longer rebuilds the form, so text you already typed is kept.
 
 ### Changed
