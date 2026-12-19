@@ -1,18 +1,26 @@
 "use strict";
 /* Metra UI. All file work happens in Rust; this file only renders state and sends commands.
-   Edits are applied to a working copy; "Save" exports that copy (or overwrites the source). */
+   Edits are applied to a working copy; "Save" exports that copy (or overwrites the source).
+   Fields are rendered by their `kind` (Text | Tags | Rating | Date | Number | Enum | Coordinate | Picture),
+   so there are no per-format branches in the form code. */
+import { t, tf, tc, plural, langPref, setLang, applyStatic } from "./i18n.js";
 
 const T = window.__TAURI__;
 const isTauri = Boolean(T && T.core);
 const isAndroid = /Android/i.test(navigator.userAgent);
+const AB = () => window.MetraAndroid || null; // Kotlin bridge, only present in the Android app
 const $ = (id) => document.getElementById(id);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || "";
 
 const native = {
   invoke: (c, a) => T.core.invoke(c, a),
   pickOpen: () => T.dialog.open({ multiple: false }),
+  pickMany: () => T.dialog.open({ multiple: true }),
+  pickDir: () => T.dialog.open({ directory: true }),
   pickSave: (name) => T.dialog.save({ defaultPath: name }),
   pickImage: () => T.dialog.open({ multiple: false, filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png"] }] }),
   openUrl: (u) => T.opener.openUrl(u),
@@ -20,13 +28,11 @@ const native = {
 let backend = native;
 
 const S = {
-  source: null, name: "", path: null, info: null, tab: "details",
+  source: null, name: "", path: null, info: null, tab: "details", incoming: false,
   clear: false, orig: {}, full: null, scroll: {},
   cover: { source: null, remove: false, has: false, url: null },
 };
-const EXT = { "JPEG Image": "jpg", "PNG Image": "png", "MP3 Audio": "mp3", "PDF Document": "pdf", "GIF Image": "gif", "WebP Image": "webp" };
-let OPTS = {}; // drop-down choices per field, supplied by the backend
-const DATES = ["Date taken", "Date acquired"];
+const EXT = { "JPEG Image": "jpg", "PNG Image": "png", "MP3 Audio": "mp3", "PDF Document": "pdf", "GIF Image": "gif", "WebP Image": "webp", "TIFF / RAW Image": "tif", "HEIC Image": "heic", "AVIF Image": "avif", "JPEG XL Image": "jxl" };
 const toLocalDt = (v) => (v ? v.replace(/^(\d{4}):(\d\d):(\d\d)[ T]/, "$1-$2-$3T").slice(0, 19) : "");
 const fromLocalDt = (v) => (v ? v.replace(/^(\d{4})-(\d\d)-(\d\d)T/, "$1:$2:$3 ").replace(/ (\d\d:\d\d)$/, " $1:00") : "");
 
@@ -45,13 +51,13 @@ function log(m) {
   logLines.length = Math.min(logLines.length, 40);
 }
 function fail(e) {
-  const m = String((e && e.message) || e);
+  const m = String((e && e.message) || e || t("err.generic"));
   log(`Error: ${m}`);
   toast(m, "err");
 }
 async function busy(fn) {
-  const t = setTimeout(() => $("busy").classList.add("show"), 180);
-  try { return await fn(); } finally { clearTimeout(t); $("busy").classList.remove("show"); }
+  const t0 = setTimeout(() => $("busy").classList.add("show"), 180);
+  try { return await fn(); } finally { clearTimeout(t0); $("busy").classList.remove("show"); }
 }
 
 /* ---------- overlays (sheets / lightbox) with Android back-button support ---------- */
@@ -76,6 +82,7 @@ $("scrim").addEventListener("click", closeOverlay);
 
 /* ---------- helpers ---------- */
 const fmtName = () => (S.info ? S.info.properties.detected_format : "");
+const isRawFamily = () => { const f = fmtName(); return Boolean(S.info && S.info.writable && (f === "TIFF / RAW Image" || f.startsWith("RAW ("))); };
 function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   const u = ["KB", "MB", "GB"]; let v = n / 1024, i = 0;
@@ -90,8 +97,8 @@ function isoToLocal(iso) {
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 }
 const localToIso = (v) => (v ? new Date(v).toISOString().slice(0, 19) : "");
-async function copyText(t) {
-  try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast("Copy not available", "err"); }
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); toast(t("toast.copied")); } catch { toast(t("toast.nocopy"), "err"); }
 }
 function suggestName() {
   let n = S.name || "file";
@@ -101,25 +108,56 @@ function suggestName() {
 }
 const backupOn = () => !isAndroid && $("opt-backup").checked;
 
-/* ---------- dirty tracking ---------- */
+/* ---------- dirty tracking + crash-safe session ---------- */
 const propsChanged = () =>
   S.info && ($("in-mtime").value !== S.orig.m || $("in-atime").value !== S.orig.a || $("in-ro").checked !== S.orig.ro);
+const changedEls = () => $$("#groups .f.changed");
 function dirtyCount() {
   if (!S.info) return 0;
   const c = S.cover;
-  return $$("#groups .f.changed").length + (S.clear ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0);
+  return changedEls().length + (S.clear ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0);
 }
 function updateDirty() {
   const n = dirtyCount();
   $("fab").hidden = n === 0;
-  $("fab").textContent = `Save · ${n}`;
+  $("fab").textContent = `${t("app.save")} · ${n}`;
+  saveSession();
 }
+const keyOf = (el) => el.dataset.key || ((el.closest(".row").querySelector(".fk") || {}).value || "").trim();
+
+let sessTimer;
+function snapshot() {
+  if (!S.info || !S.path) return null;
+  return {
+    v: 1, source: S.source, name: S.name, path: S.path, incoming: S.incoming, clear: S.clear, tab: S.tab, at: Date.now(),
+    edits: changedEls().map((el) => [keyOf(el), el.value]).filter(([k]) => k),
+    props: propsChanged() ? { m: $("in-mtime").value, a: $("in-atime").value, ro: $("in-ro").checked } : null,
+  };
+}
+function saveSession(now) {
+  clearTimeout(sessTimer);
+  const run = async () => {
+    const snap = snapshot();
+    if (!snap) return;
+    try { await backend.invoke("cmd_session_save", { json: JSON.stringify(snap) }); } catch { /* best effort */ }
+  };
+  if (now) return run();
+  sessTimer = setTimeout(run, 700);
+}
+async function clearSession() {
+  clearTimeout(sessTimer);
+  try { await backend.invoke("cmd_session_clear"); } catch { /* ignore */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveSession(true); else checkIncoming();
+});
+addEventListener("pagehide", () => saveSession(true));
 
 /* ---------- open / refresh ---------- */
 async function guarded(fn) {
   const n = dirtyCount();
   if (!n) return fn();
-  $("discard-sub").textContent = `You have ${n} unsaved change${n > 1 ? "s" : ""}.`;
+  $("discard-sub").textContent = plural("discard.n", n);
   $("discard-yes").onclick = () => { closeOverlay(); S.clear = false; fn(); };
   showOverlay("sheet-discard");
 }
@@ -131,22 +169,23 @@ async function openFlow() {
     } catch (e) { fail(e); }
   });
 }
-async function openSource(src) {
+async function openSource(src, incoming = false) {
   await busy(async () => {
     const imp = await backend.invoke("cmd_import_file", { source: src });
-    S.source = src; S.name = imp.name; S.path = imp.path;
+    S.source = src; S.name = imp.name; S.path = imp.path; S.incoming = incoming;
     S.clear = false; S.scroll = {};
     $("groups").textContent = ""; // a new file starts with default open/closed groups
     await refresh(true);
+    saveSession(true);
     log(`Opened ${imp.name}`);
   });
 }
 async function refresh(withPreview) {
-  const y = $("view").scrollTop;
+  const y = window.scrollY;
   S.info = await backend.invoke("cmd_inspect_file", { path: S.path });
   S.clear = false;
   render();
-  $("view").scrollTop = y;
+  window.scrollTo(0, y);
   loadCover();
   if (withPreview) loadPreview();
 }
@@ -164,20 +203,20 @@ function render() {
     $("subtitle").textContent = `${fmtName()} · ${formatBytes(S.info.properties.size_bytes)}`;
     renderDetails(); renderInfo();
   } else {
-    $("title").textContent = "Metra"; $("subtitle").textContent = "Metadata editor";
+    $("title").textContent = "Metra"; $("subtitle").textContent = t("app.subtitle");
   }
   showTab();
 }
-function setTab(t) {
-  S.scroll[S.tab] = $("view").scrollTop;
-  S.tab = t;
+function setTab(tab) {
+  S.scroll[S.tab] = window.scrollY;
+  S.tab = tab;
   showTab();
-  $("view").scrollTop = S.scroll[t] || 0;
+  window.scrollTo(0, S.scroll[tab] || 0);
 }
 function showTab() {
-  const t = S.tab;
-$$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== t));
+  const tab = S.tab;
+  $$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
   updateDirty();
 }
 // Hide the dock and Save pill while the on-screen keyboard is open (viewport shrinks); reset on rotation.
@@ -188,12 +227,31 @@ addEventListener("resize", () => {
   document.body.classList.toggle("typing", innerHeight < baseH - 140);
 });
 
+/* map preview: stays draggable; offline state instead of a broken iframe */
+function mapUrl(g) {
+  const { lat, lon } = g;
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${lon - 0.008}%2C${lat - 0.005}%2C${lon + 0.008}%2C${lat + 0.005}&layer=mapnik&marker=${lat}%2C${lon}`;
+}
+function updateMap() {
+  const g = S.info && S.info.gps, m = $("map");
+  if (!g) return;
+  const online = navigator.onLine !== false;
+  $("map-off").hidden = online;
+  m.hidden = !online;
+  if (!online) { m.removeAttribute("src"); delete m.dataset.loaded; return; }
+  const u = mapUrl(g);
+  if (m.dataset.loaded !== u) { m.dataset.loaded = u; m.src = u; } // first load, or back online: load at once
+}
+addEventListener("online", updateMap);
+addEventListener("offline", updateMap);
+
 function renderDetails() {
   const i = S.info, fmt = fmtName();
   $("fmt-label").textContent = i.metadata_format;
   $("fmt-sub").textContent = i.properties.mime_type;
-  const canClear = ["JPEG Image", "PNG Image", "MP3 Audio"].includes(fmt);
-  $("btn-clear").hidden = !canClear;
+  $("btn-clear").hidden = !i.can_clear;
+  $("btn-sidecar").hidden = !isRawFamily();
+  $("btn-strip-gps").hidden = !(i.gps && i.can_strip_gps);
   $("clear-banner").hidden = !S.clear;
   $("groups").classList.toggle("cleared", S.clear);
   $("btn-add-field").hidden = fmt !== "PNG Image";
@@ -204,71 +262,108 @@ function renderDetails() {
     $("gps-text").textContent = `${i.gps.lat.toFixed(6)}, ${i.gps.lon.toFixed(6)}${a}`;
   }
   $("gps").hidden = !i.gps;
-  if (i.gps) {
-    const { lat, lon } = i.gps, u = `https://www.openstreetmap.org/export/embed.html?bbox=${lon - 0.008}%2C${lat - 0.005}%2C${lon + 0.008}%2C${lat + 0.005}&layer=mapnik&marker=${lat}%2C${lon}`;
-    if ($("map").dataset.u !== u) { $("map").dataset.u = u; $("map").src = u; }
-  }
+  updateMap();
 
   const by = new Map();
   (i.fields || []).forEach((f) => { if (!by.has(f.category)) by.set(f.category, []); by.get(f.category).push(f); });
   const box = $("groups");
-  const wasOpen = new Map($$("#groups details.grp").map((d) => [d.querySelector("summary span").textContent, d.open]));
+  const wasOpen = new Map($$("#groups details.grp").map((d) => [d.dataset.cat, d.open]));
   box.innerHTML = "";
   if (!by.size) {
-    box.innerHTML = `<div class="card note">No editable metadata for this format. Use <b>Info</b> to see file details and change timestamps.</div>`;
+    box.innerHTML = `<div class="card note">${t("details.none")}</div>`;
     return;
   }
   let first = true;
   by.forEach((fs, cat) => {
     const d = document.createElement("details");
     d.className = "card grp";
+    d.dataset.cat = cat;
     const filled = fs.filter((f) => f.value).length;
     d.open = wasOpen.has(cat) ? wasOpen.get(cat) : first || (filled > 0 && fs.some((f) => f.editable));
     first = false;
-    d.innerHTML = `<summary><span>${esc(cat)}</span><em>${filled}/${fs.length}</em></summary><div class="rows">${fs.map(rowHtml).join("")}</div>`;
+    d.innerHTML = `<summary><span>${esc(tc(cat))}</span><em>${filled}/${fs.length}</em></summary><div class="rows">${fs.map(rowHtml).join("")}</div>`;
     box.appendChild(d);
   });
 }
+
 const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z"/></svg>';
-const hidden = (k, v) => `<input type="hidden" class="f" data-key="${k}" data-orig="${esc(v)}" value="${esc(v)}" />`;
+const hiddenIn = (k, v, kind) => `<input type="hidden" class="f" data-key="${k}" data-kind="${kind}" data-orig="${esc(v)}" value="${esc(v)}" />`;
+const tagList = (v) => String(v || "").split(";").map((x) => x.trim()).filter(Boolean);
+const tagChips = (v) => tagList(v).map((x) => `<span class="tag">${esc(x)}<button type="button" class="tag-x" data-t="${esc(x)}" aria-label="${esc(t("tag.remove"))}">×</button></span>`).join("");
+
+/** One row per field, chosen by `kind`. */
 function rowHtml(f) {
-  const k = esc(f.key);
-  if (!f.editable) return `<div class="row ro"><span class="k">${k}</span><span class="v">${esc(f.value) || "—"}</span></div>`;
-  let v = f.value, ctl;
-  const attrs = (val) => `class="in f" data-key="${k}" data-orig="${esc(val)}"`;
-  if (f.key === "Rating") {
-    const n = parseInt(v, 10) || 0;
-    return `<div class="row"><span class="k">Rating</span><div class="stars">${[1, 2, 3, 4, 5].map((i) => `<button type="button" class="star${i <= n ? " on" : ""}" data-n="${i}" aria-label="${i} star${i > 1 ? "s" : ""}">${STAR}</button>`).join("")}</div>${hidden(k, n ? String(n) : "")}</div>`;
+  const k = esc(f.key), label = esc(f.custom ? f.key : tf(f.key));
+  if (!f.editable) return `<div class="row ro"><span class="k">${label}</span><span class="v">${esc(f.value) || "—"}</span></div>`;
+  let v = f.value;
+  const attrs = (val) => `class="in f" data-key="${k}" data-kind="${f.kind}" data-orig="${esc(val)}"`;
+  switch (f.kind) {
+    case "Rating": {
+      const n = parseInt(v, 10) || 0;
+      return `<div class="row"><span class="k">${label}</span><div class="stars">${[1, 2, 3, 4, 5].map((i) => `<button type="button" class="star${i <= n ? " on" : ""}" data-n="${i}" aria-label="${i}">${STAR}</button>`).join("")}</div>${hiddenIn(k, n ? String(n) : "", "Rating")}</div>`;
+    }
+    case "Enum": {
+      const o = f.options || [], list = v && !o.includes(v) ? [v, ...o] : o;
+      return `<div class="row"><span class="k">${label}</span><div class="choice">${list.map((x) => `<button type="button" class="opt${x === v ? " on" : ""}" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>${hiddenIn(k, v, "Enum")}</div>`;
+    }
+    case "Tags":
+      return `<div class="row"><span class="k">${label}</span><div class="tagbox">${tagChips(v)}<input class="tag-add" enterkeyhint="done" placeholder="${esc(t("tag.add"))}" /></div>${hiddenIn(k, tagList(v).join(";"), "Tags")}</div>`;
+    case "Date":
+      v = toLocalDt(v);
+      return `<label class="row"><span class="k">${label}</span><input ${attrs(v)} type="datetime-local" step="1" value="${esc(v)}" /></label>`;
+    case "Coordinate":
+    case "Number":
+      return `<label class="row"><span class="k">${label}</span><input ${attrs(v)} value="${esc(v)}" placeholder="—" inputmode="decimal" /></label>`;
+    default:
+      if (f.multiline) return `<label class="row"><span class="k">${label}</span><textarea ${attrs(v)} rows="4" placeholder="—">${esc(v)}</textarea></label>`;
+      return `<label class="row"><span class="k">${label}</span><input ${attrs(v)} value="${esc(v)}" placeholder="—"${f.key === "Genre" ? ' list="genres"' : ""} /></label>`;
   }
-  if (OPTS[f.key]) {
-    const o = OPTS[f.key], list = v && !o.includes(v) ? [v, ...o] : o;
-    return `<div class="row"><span class="k">${k}</span><div class="choice">${list.map((x) => `<button type="button" class="opt${x === v ? " on" : ""}" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>${hidden(k, v)}</div>`;
-  }
-  if (DATES.includes(f.key)) {
-    v = toLocalDt(v);
-    ctl = `<input ${attrs(v)} type="datetime-local" step="1" value="${esc(v)}" />`;
-  } else if (["Lyrics", "Comment"].includes(f.key)) {
-    ctl = `<textarea ${attrs(v)} rows="4" placeholder="—">${esc(v)}</textarea>`;
-  } else {
-    const mode = ["Latitude", "Longitude", "Altitude"].includes(f.key) ? ' inputmode="decimal"' : ["BPM", "Year"].includes(f.key) ? ' inputmode="numeric"' : "";
-    const list = f.key === "Genre" ? ' list="genres"' : "";
-    ctl = `<input ${attrs(v)} value="${esc(v)}" placeholder="—"${mode}${list} />`;
-  }
-  return `<label class="row"><span class="k">${k}</span>${ctl}</label>`;
 }
+
+/** Sets a field's value and keeps its custom widget (stars, choices, chips) in step. */
+function setField(el, v) {
+  el.value = v;
+  const row = el.closest(".row"), kind = el.dataset.kind;
+  if (kind === "Rating") row.querySelectorAll(".star").forEach((b) => b.classList.toggle("on", Number(b.dataset.n) <= Number(v || 0)));
+  else if (kind === "Enum") row.querySelectorAll(".opt").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  else if (kind === "Tags") renderTagBox(row);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function renderTagBox(row) {
+  const box = row.querySelector(".tagbox"), inp = box.querySelector(".tag-add");
+  box.querySelectorAll(".tag").forEach((n) => n.remove());
+  inp.insertAdjacentHTML("beforebegin", tagChips(row.querySelector(".f").value));
+}
+function addTags(row, text) {
+  const h = row.querySelector(".f"), cur = tagList(h.value);
+  String(text).split(/[;,\n]/).map((x) => x.trim()).filter(Boolean).forEach((x) => { if (!cur.some((c) => c.toLowerCase() === x.toLowerCase())) cur.push(x); });
+  setField(h, cur.join(";"));
+}
+const commitTags = () => $$("#groups .tag-add").forEach((i) => { if (i.value.trim()) { addTags(i.closest(".row"), i.value); i.value = ""; } });
+
 $("groups").addEventListener("click", (e) => {
+  const x = e.target.closest(".tag-x");
+  if (x) {
+    const row = x.closest(".row"), h = row.querySelector(".f");
+    setField(h, tagList(h.value).filter((v) => v !== x.dataset.t).join(";"));
+    return;
+  }
   const st = e.target.closest(".star"), op = e.target.closest(".opt");
   if (!st && !op) return;
   const row = e.target.closest(".row"), h = row.querySelector(".f");
-  if (st) {
-    const n = st.dataset.n;
-    h.value = h.value === n ? "" : n;
-    row.querySelectorAll(".star").forEach((b) => b.classList.toggle("on", Number(b.dataset.n) <= Number(h.value || 0)));
-  } else {
-    h.value = h.value === op.dataset.v ? "" : op.dataset.v;
-    row.querySelectorAll(".opt").forEach((b) => b.classList.toggle("on", b.dataset.v === h.value));
-  }
-  h.dispatchEvent(new Event("input", { bubbles: true }));
+  if (st) setField(h, h.value === st.dataset.n ? "" : st.dataset.n);
+  else setField(h, h.value === op.dataset.v ? "" : op.dataset.v);
+});
+$("groups").addEventListener("keydown", (e) => {
+  const inp = e.target.closest(".tag-add");
+  if (!inp) return;
+  const row = inp.closest(".row");
+  if (e.key === "Enter" || e.key === "," || e.key === ";") { e.preventDefault(); addTags(row, inp.value); inp.value = ""; }
+  else if (e.key === "Backspace" && !inp.value) { const h = row.querySelector(".f"), l = tagList(h.value); if (l.length) setField(h, l.slice(0, -1).join(";")); }
+});
+$("groups").addEventListener("focusout", (e) => {
+  const inp = e.target.closest(".tag-add");
+  if (inp && inp.value.trim()) { addTags(inp.closest(".row"), inp.value); inp.value = ""; }
 });
 $("groups").addEventListener("input", (e) => {
   const el = e.target;
@@ -278,31 +373,34 @@ $("groups").addEventListener("input", (e) => {
   const ch = v.value !== (v.dataset.orig || "");
   v.classList.toggle("changed", ch);
   row.classList.toggle("changed", ch);
+  const tb = row.querySelector(".tagbox");
+  if (tb) tb.classList.toggle("changed", ch);
   updateDirty();
 });
-$("btn-add-field").addEventListener("click", () => {
+function addFieldRow(key = "", val = "") {
   let grp = $("groups").querySelector(".grp.custom");
   if (!grp) {
     grp = document.createElement("details");
     grp.className = "card grp custom"; grp.open = true;
-    grp.innerHTML = `<summary><span>New fields</span></summary><div class="rows"></div>`;
+    grp.innerHTML = `<summary><span>${esc(t("new.fields"))}</span></summary><div class="rows"></div>`;
     $("groups").appendChild(grp);
   }
   const row = document.createElement("div");
   row.className = "row";
-  row.innerHTML = `<input class="in fk" placeholder="Key (e.g. Source)" maxlength="79" /><input class="in f" data-orig="" placeholder="Value" />`;
+  row.innerHTML = `<input class="in fk" placeholder="${esc(t("field.key"))}" maxlength="79" value="${esc(key)}" /><input class="in f" data-kind="Text" data-orig="" placeholder="${esc(t("field.value"))}" value="${esc(val)}" />`;
   row.querySelector(".f").style.marginTop = "6px";
   grp.querySelector(".rows").appendChild(row);
-  row.querySelector(".fk").focus();
-});
+  return row;
+}
+$("btn-add-field").addEventListener("click", () => addFieldRow().querySelector(".fk").focus());
 
 function renderInfo() {
   const p = S.info.properties;
-  const rows = [["Name", p.file_name], ["Type", p.detected_format], ["MIME", p.mime_type], ["Size", `${formatBytes(p.size_bytes)} (${p.size_bytes.toLocaleString()} B)`], ["Magic", p.magic_hex || "—", "mono"], ["SHA-256", p.sha256, "mono tap"]];
-  $("props").innerHTML = rows.map(([k, v, c]) => `<div class="kvs"><span>${k}</span><b class="${c || ""}" ${c && c.includes("tap") ? 'data-copy="1"' : ""}>${esc(v)}</b></div>`).join("");
+  const rows = [[t("info.name"), p.file_name], [t("info.type"), p.detected_format], [t("info.mime"), p.mime_type], [t("info.size"), `${formatBytes(p.size_bytes)} (${p.size_bytes.toLocaleString()} B)`], [t("info.magic"), p.magic_hex || "—", "mono"], [t("info.sha"), p.sha256, "mono tap"]];
+  $("props").innerHTML = rows.map(([k, v, c]) => `<div class="kvs"><span>${esc(k)}</span><b class="${c || ""}" ${c && c.includes("tap") ? 'data-copy="1"' : ""}>${esc(v)}</b></div>`).join("");
   S.orig = { m: isoToLocal(p.modified_iso), a: isoToLocal(p.accessed_iso), ro: p.readonly };
   $("in-mtime").value = S.orig.m; $("in-atime").value = S.orig.a; $("in-ro").checked = p.readonly;
-  $("ts-note").textContent = isAndroid ? "Android may ignore timestamp changes on files from other apps." : "";
+  $("ts-note").textContent = isAndroid ? t("info.android") : "";
 }
 $("props").addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (b) copyText(b.textContent); });
 ["in-mtime", "in-atime", "in-ro"].forEach((id) => $(id).addEventListener("input", updateDirty));
@@ -340,7 +438,9 @@ async function loadPreview() {
     $("bg-img").src = tiny; $("bg-img").classList.add("on");
   } catch { $("preview").hidden = true; /* undecodable image: simply no preview */ }
 }
-const LB = { s: 1, x: 0, y: 0, pts: new Map(), d0: 0, s0: 1 };
+
+/* lightbox: zoom is always anchored at the pinch midpoint / cursor / tap, relative to the stage centre */
+const LB = { s: 1, x: 0, y: 0, mx: 0, my: 0, pts: new Map(), d0: 0, s0: 1 };
 function lbApply() {
   LB.s = clamp(LB.s, 1, 6);
   const img = $("lb-img"), stage = $("lb-stage");
@@ -354,31 +454,88 @@ function lbApply() {
   img.style.transform = `translate(${LB.x}px,${LB.y}px) scale(${LB.s})`;
   $("lb-zoom").textContent = `${Math.round(LB.s * 100)}%`;
 }
+function lbZoomAt(nextS, cx, cy) {
+  const r = $("lb-stage").getBoundingClientRect();
+  const fx = cx - (r.left + r.width / 2), fy = cy - (r.top + r.height / 2);
+  const newS = clamp(nextS, 1, 6);
+  LB.x = fx - (fx - LB.x) * (newS / LB.s);
+  LB.y = fy - (fy - LB.y) * (newS / LB.s);
+  LB.s = newS;
+  lbApply();
+}
+const lbCenter = () => { const r = $("lb-stage").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 $("preview").addEventListener("click", () => {
   if (!S.full) return;
   $("lb-img").src = S.full; LB.s = 1; lbApply(); showOverlay("lightbox");
 });
 $("lb-close").addEventListener("click", closeOverlay);
-$("lb-in").addEventListener("click", () => { LB.s += 0.5; lbApply(); });
-$("lb-out").addEventListener("click", () => { LB.s -= 0.5; lbApply(); });
+$("lb-in").addEventListener("click", () => lbZoomAt(LB.s + 0.5, ...lbCenter()));
+$("lb-out").addEventListener("click", () => lbZoomAt(LB.s - 0.5, ...lbCenter()));
 $("lb-zoom").addEventListener("click", () => { LB.s = 1; lbApply(); });
 const lbs = $("lb-stage");
 const pd = () => { const [a, b] = [...LB.pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-lbs.addEventListener("pointerdown", (e) => { lbs.setPointerCapture(e.pointerId); LB.pts.set(e.pointerId, [e.clientX, e.clientY]); if (LB.pts.size === 2) { LB.d0 = pd(); LB.s0 = LB.s; } });
+const pmid = () => { const [a, b] = [...LB.pts.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+lbs.addEventListener("pointerdown", (e) => {
+  lbs.setPointerCapture(e.pointerId);
+  LB.pts.set(e.pointerId, [e.clientX, e.clientY]);
+  if (LB.pts.size === 2) { LB.d0 = pd(); LB.s0 = LB.s; [LB.mx, LB.my] = pmid(); }
+});
 lbs.addEventListener("pointermove", (e) => {
   const prev = LB.pts.get(e.pointerId);
   if (!prev) return;
   LB.pts.set(e.pointerId, [e.clientX, e.clientY]);
-  if (LB.pts.size === 2) LB.s = LB.s0 * (pd() / LB.d0);
-  else if (LB.s > 1) { LB.x += e.clientX - prev[0]; LB.y += e.clientY - prev[1]; }
-  lbApply();
+  if (LB.pts.size === 2) {
+    const [mx, my] = pmid();
+    lbZoomAt(LB.s0 * (pd() / LB.d0), mx, my); // zoom about the fingers' midpoint...
+    LB.x += mx - LB.mx; LB.y += my - LB.my;   // ...and pan with it
+    LB.mx = mx; LB.my = my;
+    lbApply();
+    return;
+  }
+  if (LB.s > 1) { LB.x += e.clientX - prev[0]; LB.y += e.clientY - prev[1]; lbApply(); }
 });
 ["pointerup", "pointercancel"].forEach((n) => lbs.addEventListener(n, (e) => LB.pts.delete(e.pointerId)));
-lbs.addEventListener("dblclick", () => { LB.s = LB.s > 1 ? 1 : 2.5; lbApply(); });
-lbs.addEventListener("wheel", (e) => { e.preventDefault(); LB.s += e.deltaY < 0 ? 0.25 : -0.25; lbApply(); }, { passive: false });
+lbs.addEventListener("dblclick", (e) => { if (LB.s > 1) { LB.s = 1; lbApply(); } else lbZoomAt(2.5, e.clientX, e.clientY); });
+lbs.addEventListener("wheel", (e) => { e.preventDefault(); lbZoomAt(LB.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
 $("btn-maps").addEventListener("click", () => {
   const g = S.info.gps;
-  backend.openUrl(`https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lon}`).catch(fail);
+  backend.openUrl(`https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lon}`).catch(() => toast(t("toast.mapsfail"), "err"));
+});
+
+/* ---------- remove location (GPS only) ---------- */
+$("btn-strip-gps").addEventListener("click", async () => {
+  try {
+    await busy(async () => {
+      if (dirtyCount()) await applyEdits(); // keep what the person already typed
+      await backend.invoke("cmd_strip_gps", { path: S.path, makeBackup: false });
+      await refresh(false);
+    });
+    log("Location removed");
+    $("loc-share").hidden = !(AB() && AB().share);
+    showOverlay("sheet-loc");
+  } catch (e) { fail(e); }
+});
+$("loc-share").addEventListener("click", () => {
+  const b = AB();
+  if (!b || !b.share) { toast(t("loc.shareerr"), "err"); return; }
+  try { b.share(S.path, S.info.properties.mime_type || ""); } catch (e) { fail(e); }
+});
+$("loc-copy").addEventListener("click", () => doSave("copy"));
+$("loc-done").addEventListener("click", closeOverlay);
+
+/* ---------- XMP sidecar (RAW / TIFF) ---------- */
+$("btn-sidecar").addEventListener("click", async () => {
+  try {
+    const dest = await backend.pickSave(S.name.replace(/\.[^.]+$/, "") + ".xmp");
+    if (!dest) return;
+    let applied = false;
+    await busy(async () => {
+      if (dirtyCount()) { await applyEdits(); applied = true; }
+      await backend.invoke("cmd_export_sidecar", { workPath: S.path, dest });
+      if (applied) await refresh(false);
+    });
+    toast(t("toast.sidecar"));
+  } catch (e) { fail(e); }
 });
 
 /* ---------- MP3 cover ---------- */
@@ -404,10 +561,10 @@ function renderCover() {
   $("cover-img").hidden = !show;
   if (show) $("cover-img").src = c.url;
   $("cover-empty").hidden = show;
-  $("cover-note").textContent = c.source ? "New cover, not saved yet." : c.remove ? "Cover will be removed when you save." : c.has ? "Embedded in the file." : "No cover yet. JPEG or PNG, up to 15 MB.";
-  $("cover-pick").textContent = c.has || c.source ? "Change" : "Add cover";
+  $("cover-note").textContent = c.source ? t("cover.new") : c.remove ? t("cover.willremove") : c.has ? t("cover.embedded") : t("cover.none");
+  $("cover-pick").textContent = c.has || c.source ? t("cover.change") : t("cover.add");
   $("cover-remove").hidden = !(c.has || c.source);
-  $("cover-remove").textContent = c.remove ? "Undo" : "Remove";
+  $("cover-remove").textContent = c.remove ? t("cover.undo") : t("cover.remove");
   updateDirty();
 }
 $("cover-pick").addEventListener("click", async () => {
@@ -416,7 +573,7 @@ $("cover-pick").addEventListener("click", async () => {
     if (!src) return;
     const buf = await backend.invoke("cmd_read_source", { source: src, maxBytes: 15e6 });
     const m = new Uint8Array(buf);
-    if (!(m[0] === 0xff && m[1] === 0xd8) && m[0] !== 0x89) throw new Error("Cover must be a JPEG or PNG image");
+    if (!(m[0] === 0xff && m[1] === 0xd8) && m[0] !== 0x89) throw new Error(t("cover.badtype"));
     if (S.cover.source && S.cover.url) URL.revokeObjectURL(S.cover.url);
     else if (S.cover.url) S.cover.old = S.cover.url;
     S.cover.source = src; S.cover.remove = false;
@@ -431,34 +588,31 @@ $("cover-remove").addEventListener("click", () => {
 });
 
 /* ---------- save ---------- */
+function collectEdits() {
+  const edits = changedEls().map((el) => [keyOf(el), el.dataset.kind === "Date" ? fromLocalDt(el.value) : el.value]).filter(([k]) => k);
+  // Latitude and Longitude are only valid as a pair.
+  if (edits.some(([k]) => k === "Latitude" || k === "Longitude")) {
+    ["Latitude", "Longitude"].forEach((k) => {
+      if (!edits.some(([x]) => x === k)) edits.push([k, (document.querySelector(`#groups .f[data-key="${k}"]`) || {}).value || ""]);
+    });
+  }
+  return edits;
+}
 async function applyEdits() {
+  commitTags();
   const path = S.path, fmt = fmtName(), common = { makeBackup: false, saveMode: "replace" };
   const inv = (c, a) => backend.invoke(c, { path, ...a });
   if (S.clear) {
-    if (fmt === "JPEG Image") await inv("cmd_save_jpeg_metadata", { comment: "", stripAppMetadata: true, ...common });
-    else if (fmt === "PNG Image") await inv("cmd_save_png_metadata", { entries: [], ...common });
-    else if (fmt === "MP3 Audio") await inv("cmd_strip_mp3_tags", common);
-  } else if (fmt === "JPEG Image" && $$("#groups .f.changed").length) {
-    const changed = $$("#groups .f.changed");
-    const edits = changed.map((el) => [el.dataset.key, DATES.includes(el.dataset.key) ? fromLocalDt(el.value) : el.value]);
-    // Latitude and Longitude are only valid as a pair.
-    if (edits.some(([k]) => k === "Latitude" || k === "Longitude")) {
-      ["Latitude", "Longitude"].forEach((k) => {
-        if (!edits.some(([x]) => x === k)) edits.push([k, (document.querySelector(`#groups .f[data-key="${k}"]`) || {}).value || ""]);
-      });
+    if (fmt === "MP3 Audio") await inv("cmd_strip_mp3_tags", common);
+    else await inv("cmd_clear_metadata", common);
+  } else if (fmt === "MP3 Audio") {
+    if (changedEls().length || S.cover.source || S.cover.remove) {
+      const edits = changedEls().map((el) => [el.dataset.key, el.value]);
+      await inv("cmd_save_mp3_tags", { edits, cover: S.cover.source, removeCover: S.cover.remove && !S.cover.source, ...common });
     }
-    const c = changed.find((el) => el.dataset.key === "Comments");
-    await inv("cmd_save_jpeg_metadata", { comment: c ? c.value : null, edits, stripAppMetadata: false, ...common });
-  } else if (fmt === "MP3 Audio" && ($$("#groups .f.changed").length || S.cover.source || S.cover.remove)) {
-    const edits = $$("#groups .f.changed").map((el) => [el.dataset.key, el.value]);
-    await inv("cmd_save_mp3_tags", { edits, cover: S.cover.source, removeCover: S.cover.remove && !S.cover.source, ...common });
-  } else if ($$("#groups .f.changed").length) {
-    const kv = {}; const entries = [];
-    $$("#groups .f").forEach((el) => {
-      const row = el.closest(".row"), k = el.dataset.key || (row.querySelector(".fk") || {}).value;
-      if (k && k.trim()) { kv[k] = el.value; entries.push([k.trim(), el.value]); }
-    });
-    if (fmt === "PNG Image") await inv("cmd_save_png_metadata", { entries: entries.filter(([, v]) => v !== ""), ...common });
+  } else if (changedEls().length) {
+    if (!S.info.writable) throw new Error(t("ro.note"));
+    await inv("cmd_save_metadata", { edits: collectEdits(), ...common });
   }
   if (propsChanged()) await inv("cmd_update_properties", { modifiedIso: localToIso($("in-mtime").value), accessedIso: localToIso($("in-atime").value), readonly: $("in-ro").checked, saveMode: "replace" });
 }
@@ -469,27 +623,31 @@ async function doSave(mode) {
       let dest = S.source;
       if (mode === "copy") {
         dest = await backend.pickSave(suggestName());
-        if (!dest) { toast("Save cancelled"); return; }
+        if (!dest) { toast(t("save.cancel")); return; }
       }
       await applyEdits();
       try {
         await backend.invoke("cmd_export_file", { workPath: S.path, dest, makeBackup: mode === "overwrite" && backupOn() });
       } catch (e) {
         if (mode !== "overwrite" || !String(S.source).startsWith("content://")) throw e;
-        toast("Android only allows read access to this file. Choose where to save a copy.", "err");
+        toast(t("save.readonlyuri"), "err");
         const d2 = await backend.pickSave(suggestName());
         if (!d2) { await refresh(false); return; }
         await backend.invoke("cmd_export_file", { workPath: S.path, dest: d2, makeBackup: false });
       }
       await refresh(false);
+      saveSession(true);
       log(`Saved (${mode})`);
-      toast(mode === "copy" ? "Copy saved" : "Original updated");
+      toast(mode === "copy" ? t("save.copydone") : t("save.overdone"));
     });
   } catch (e) { fail(e); }
 }
 function openSave() {
+  commitTags();
   const n = dirtyCount();
-  $("save-sub").textContent = n ? `${n} change${n > 1 ? "s" : ""} ready to save.` : "No changes yet. You can still save an untouched copy.";
+  $("save-sub").textContent = n ? plural("save.n", n) : t("save.none");
+  $("save-over").hidden = S.incoming;
+  if (S.incoming) $("save-sub").textContent += ` ${t("save.incoming")}`;
   showOverlay("sheet-save");
 }
 $("fab").addEventListener("click", openSave);
@@ -512,10 +670,10 @@ const savePresets = (l) => { try { localStorage.setItem("metra_presets_v1", JSON
 function renderPresets() {
   const list = loadPresets();
   $("preset-list").innerHTML = list.length ? list.map((p) => {
-    const sum = Object.entries(p.values).map(([k, v]) => `${k}: ${v}`).join(" · ");
-    return `<div class="preset"><div><b>${esc(p.name)}</b><small>${esc(sum)}</small></div><span><button class="btn small primary" data-apply="${esc(p.id)}">Apply</button> <button class="icon-btn" data-del="${esc(p.id)}" aria-label="Delete preset">✕</button></span></div>`;
-  }).join("") : '<p class="note">No presets yet.</p>';
-  $("preset-fields").innerHTML = PKEYS.map((k) => `<input class="in pf" data-k="${k}" placeholder="${k}" />`).join("");
+    const sum = Object.entries(p.values).map(([k, v]) => `${tf(k)}: ${v}`).join(" · ");
+    return `<div class="preset"><div><b>${esc(p.name)}</b><small>${esc(sum)}</small></div><span><button class="btn small primary" data-apply="${esc(p.id)}">${esc(t("presets.apply"))}</button> <button class="icon-btn" data-del="${esc(p.id)}" aria-label="${esc(t("presets.del"))}">✕</button></span></div>`;
+  }).join("") : `<p class="note">${t("presets.empty")}</p>`;
+  $("preset-fields").innerHTML = PKEYS.map((k) => `<input class="in pf" data-k="${k}" placeholder="${esc(tf(k))}" />`).join("");
 }
 $("btn-presets").addEventListener("click", () => { renderPresets(); showOverlay("sheet-presets"); });
 $("preset-list").addEventListener("click", (e) => {
@@ -523,28 +681,162 @@ $("preset-list").addEventListener("click", (e) => {
   if (d) { savePresets(loadPresets().filter((p) => p.id !== d.dataset.del)); renderPresets(); return; }
   if (!a) return;
   const p = loadPresets().find((x) => x.id === a.dataset.apply);
-  const inputs = $$("#groups .f:not(.changed), #groups .f.changed").filter((el) => el.dataset.key);
+  const inputs = $$("#groups .f").filter((el) => el.dataset.key);
   let ok = 0, total = 0;
   Object.entries(p.values).forEach(([k, v]) => {
     if (!String(v).trim()) return;
     total++;
     const names = [k.toLowerCase(), ...(ALIAS[k.toLowerCase()] || [])];
     const el = inputs.find((i) => names.includes(i.dataset.key.toLowerCase()));
-    if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); ok++; }
+    if (el) { setField(el, el.dataset.kind === "Tags" ? [...tagList(el.value), ...tagList(v)].join(";") : v); ok++; }
   });
   closeOverlay();
-  toast(ok ? `Applied ${ok} field${ok > 1 ? "s" : ""}${total > ok ? ` · ${total - ok} not supported here` : ""}` : "This format can't store those fields");
+  toast(ok ? plural("presets.applied", ok) + (total > ok ? t("presets.skipped", { n: total - ok }) : "") : t("presets.none"));
 });
 $("preset-save").addEventListener("click", () => {
   const name = $("preset-name").value.trim(), values = {};
   $$(".pf").forEach((i) => { if (i.value.trim()) values[i.dataset.k] = i.value.trim(); });
-  if (!name || !Object.keys(values).length) return toast("Add a name and at least one field", "err");
+  if (!name || !Object.keys(values).length) return toast(t("presets.need"), "err");
   const l = loadPresets(); l.push({ id: `p${Date.now()}`, name, values }); savePresets(l);
-  $("preset-name").value = ""; renderPresets(); toast("Preset saved");
+  $("preset-name").value = ""; renderPresets(); toast(t("presets.saved"));
 });
 
+/* ---------- batch edit ---------- */
+const B = { files: [] };
+const baseName = (p) => decodeURIComponent(String(p).split(/[\\/]/).pop().split("%2F").pop());
+function updateBatchUi() {
+  $("batch-count").textContent = B.files.length ? plural("batch.count", B.files.length) : "";
+  $("batch-run").disabled = !B.files.length;
+  $("batch-run").textContent = $("batch-over").checked ? t("batch.applyover") : t("batch.apply");
+}
+async function openBatch() {
+  guarded(async () => {
+    resetFile(); // batch import replaces the working folder
+    B.files = [];
+    $$(".bf").forEach((i) => (i.value = ""));
+    $("batch-log").hidden = true;
+    $("batch-over").checked = false;
+    $("batch-over-row").hidden = isAndroid;
+    updateBatchUi();
+    await sleep(150); // let a closing sheet finish its history step first
+    showOverlay("sheet-batch");
+  });
+}
+$("btn-batch-big").addEventListener("click", openBatch);
+$("btn-batch-set").addEventListener("click", openBatch);
+$("batch-over").addEventListener("change", updateBatchUi);
+$("batch-pick").addEventListener("click", async () => {
+  try {
+    const r = await backend.pickMany();
+    if (!r || (Array.isArray(r) && !r.length)) return;
+    B.files = Array.isArray(r) ? r : [r];
+    updateBatchUi();
+  } catch (e) { fail(e); }
+});
+const outName = (name) => (/\.[^.]+$/.test(name) ? name.replace(/(\.[^.]+)$/, "_edited$1") : `${name}_edited`);
+const joinPath = (d, n) => `${d}${/\\/.test(d) ? "\\" : "/"}${n}`;
+$("batch-run").addEventListener("click", async () => {
+  const edits = $$(".bf").map((i) => [i.dataset.k, i.value.trim()]).filter(([, v]) => v);
+  if (!edits.length) return toast(t("batch.nothing"), "err");
+  const over = $("batch-over").checked && !isAndroid;
+  try {
+    let dir = null;
+    if (!over && !AB()) { dir = await backend.pickDir(); if (!dir) return; }
+    const lines = [];
+    let okCount = 0, total = B.files.length;
+    await busy(async () => {
+      const imps = await backend.invoke("cmd_batch_import", { sources: B.files });
+      const res = await backend.invoke("cmd_batch_apply", { paths: imps.map((i) => i.path), edits });
+      const good = [];
+      res.forEach((r, i) => { if (r.ok) good.push({ ...r, source: B.files[i] }); else lines.push([r.name, r.message, false]); });
+      const shareLater = [];
+      const label = $("busy").querySelector("span");
+      for (let i = 0; i < good.length; i++) {
+        const g = good[i], target = outName(g.name);
+        label.textContent = t("batch.running", { i: i + 1, n: good.length });
+        try {
+          if (over) {
+            if (String(g.source).startsWith("content://")) throw new Error(t("save.readonlyuri"));
+            await backend.invoke("cmd_export_file", { workPath: g.path, dest: g.source, makeBackup: backupOn() });
+          } else if (AB() && AB().saveToDownloads) {
+            if (!AB().saveToDownloads(g.path, target, "")) {
+              if (!AB().shareMany) throw new Error(t("batch.failed"));
+              shareLater.push(g.path); // Android < 10: hand the edited copy to the share sheet instead
+            }
+          } else if (dir) {
+            await backend.invoke("cmd_export_file", { workPath: g.path, dest: joinPath(dir, target), makeBackup: false });
+          } else throw new Error(t("batch.failed"));
+          okCount++; lines.push([g.name, g.message || "✓", true]);
+        } catch (e) { lines.push([g.name, String((e && e.message) || e), false]); }
+      }
+      label.textContent = t("busy");
+      if (shareLater.length) { AB().shareMany(JSON.stringify(shareLater)); toast(t("batch.shared")); }
+    });
+    const box = $("batch-log");
+    box.hidden = false;
+    box.innerHTML = lines.map(([n, m, ok]) => `<div class="batch-item${ok ? "" : " bad"}"><span>${esc(n)}</span><span>${esc(m)}</span></div>`).join("");
+    toast(`${t("batch.done", { ok: okCount, n: total })}${okCount && !over && AB() ? " · " + t("batch.saved") : ""}`, okCount === total ? "" : "err");
+    log(`Batch: ${okCount}/${total}`);
+  } catch (e) { fail(e); }
+});
+
+/* ---------- Open with / Share to Metra (Android intents) ---------- */
+let incomingBusy = false;
+async function checkIncoming() {
+  const b = AB();
+  if (!b || !b.takeIncoming || incomingBusy) return false;
+  incomingBusy = true;
+  try {
+    let r = b.takeIncoming(), n = 0;
+    while (r === "pending" && n++ < 200) { await sleep(300); r = b.takeIncoming(); }
+    if (!r || r === "pending") return false;
+    const o = JSON.parse(r);
+    if (!o.path) return false;
+    if (overlay) closeOverlay();
+    guarded(async () => { try { await openSource(o.path, true); setTab("details"); } catch (e) { fail(e); } });
+    return true;
+  } catch (e) { fail(e); return false; } finally { incomingBusy = false; }
+}
+
+/* ---------- resume an unfinished edit ---------- */
+function restoreEdits(sess) {
+  (sess.edits || []).forEach(([k, v]) => {
+    const el = $$("#groups .f").find((e) => e.dataset.key === k);
+    if (el) setField(el, v);
+    else { const row = addFieldRow(k, v); row.querySelector(".f").dispatchEvent(new Event("input", { bubbles: true })); }
+  });
+  if (sess.props) {
+    $("in-mtime").value = sess.props.m; $("in-atime").value = sess.props.a; $("in-ro").checked = sess.props.ro;
+  }
+  if (sess.clear) setClear(true);
+  if (sess.tab) setTab(sess.tab);
+  updateDirty();
+}
+async function offerResume() {
+  if (S.info) return;
+  let sess;
+  try { const j = await backend.invoke("cmd_session_load"); if (!j) return; sess = JSON.parse(j); } catch { return; }
+  if (!sess || !sess.path) return;
+  const unsaved = (sess.edits && sess.edits.length) || sess.clear || sess.props;
+  $("resume-sub").textContent = t("resume.sub", { name: sess.name }) + (unsaved ? ` ${t("resume.unsaved")}` : "");
+  $("resume-yes").onclick = async () => {
+    closeOverlay();
+    try {
+      await busy(async () => {
+        S.source = sess.source; S.name = sess.name; S.path = sess.path; S.incoming = Boolean(sess.incoming); S.scroll = {};
+        $("groups").textContent = "";
+        await refresh(true);
+        restoreEdits(sess);
+      });
+      toast(t("resume.restored"));
+    } catch (e) { fail(e); await clearSession(); }
+  };
+  $("resume-no").onclick = () => { closeOverlay(); clearSession(); };
+  showOverlay("sheet-resume");
+}
+
 /* ---------- settings, samples, wiring ---------- */
-$("btn-settings").addEventListener("click", () => { $("log").innerHTML = logLines.map(esc).join("<br>") || "Nothing yet."; showOverlay("sheet-settings"); });
+$("btn-settings").addEventListener("click", () => { $("log").innerHTML = logLines.map(esc).join("<br>") || t("set.nothing"); showOverlay("sheet-settings"); });
 $("opt-backup").checked = localStorage.getItem("metra_backup") !== "0";
 $("opt-backup").addEventListener("change", (e) => { try { localStorage.setItem("metra_backup", e.target.checked ? "1" : "0"); } catch {} });
 $("backup-row").hidden = isAndroid;
@@ -552,27 +844,26 @@ $$("[data-sample]").forEach((b) => b.addEventListener("click", () => {
   if (overlay) closeOverlay();
   guarded(async () => { try { await openSource(await backend.invoke("cmd_create_sample_file", { kind: b.dataset.sample })); setTab("details"); } catch (e) { fail(e); } });
 }));
-function closeFile() {
-  guarded(() => {
-    if (S.full) URL.revokeObjectURL(S.full);
-    Object.assign(S, { source: null, name: "", path: null, info: null, full: null, clear: false, scroll: {}, tab: "details" });
-    clearCover();
-    $("preview").hidden = true; $("bg-img").classList.remove("on");
-    $("map").removeAttribute("src"); delete $("map").dataset.u;
-    render();
-    toast("File closed");
-  });
+function resetFile() {
+  if (S.full) URL.revokeObjectURL(S.full);
+  Object.assign(S, { source: null, name: "", path: null, info: null, full: null, clear: false, scroll: {}, tab: "details", incoming: false });
+  clearCover();
+  $("preview").hidden = true; $("bg-img").classList.remove("on");
+  $("map").removeAttribute("src"); delete $("map").dataset.loaded;
+  clearSession();
+  render();
 }
+function closeFile() { guarded(() => { resetFile(); toast(t("toast.closed")); }); }
 $("btn-close").addEventListener("click", closeFile);
 $("btn-open").addEventListener("click", openFlow);
 $("btn-open-big").addEventListener("click", openFlow);
 $$("#dock button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 
-function applyTheme(t) {
-  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = t;
-  $$("#theme-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-pressed", b.dataset.t === t); });
+function applyTheme(th) {
+  if (th === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = th;
+  $$("#theme-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.t === th); b.setAttribute("aria-pressed", b.dataset.t === th); });
 }
-function applyFx(lite) { document.documentElement.dataset.fx = lite ? "lite" : "full"; }
+function applyFx(l) { document.documentElement.dataset.fx = l ? "lite" : "full"; }
 let lite = (navigator.deviceMemory || 8) <= 2; // low-RAM phones start in smooth mode
 try { const v = localStorage.getItem("metra_lite"); if (v !== null) lite = v === "1"; } catch {}
 $("opt-lite").checked = lite; applyFx(lite);
@@ -586,10 +877,27 @@ $("theme-seg").addEventListener("click", (e) => {
   try { localStorage.setItem("metra_theme", b.dataset.t); } catch {}
 });
 
+/* language: auto-detects the phone language, Settings can override it (same pattern as the theme) */
+function applyLangUi() {
+  const pref = langPref();
+  $$("#lang-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.l === pref); b.setAttribute("aria-pressed", b.dataset.l === pref); });
+  applyStatic();
+  $("footer-note").textContent = t("set.footer", { v: VERSION });
+  render();
+  if (S.info && fmtName() === "MP3 Audio") renderCover();
+  updateBatchUi();
+}
+$("lang-seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  setLang(b.dataset.l);
+  applyLangUi();
+});
+
 (async function boot() {
   if (!isTauri) { await import("./preview.js"); backend = window.__mock; }
-  try { OPTS = await backend.invoke("cmd_field_options"); } catch { /* dropdowns fall back to text */ }
-  render();
+  applyLangUi();
+  if (await checkIncoming()) return;
+  offerResume();
 })();
 
 document.addEventListener("contextmenu", (e) => {

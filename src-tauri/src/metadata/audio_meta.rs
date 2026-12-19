@@ -68,7 +68,7 @@ pub fn read_mp3_metadata(path: &Path) -> Result<(Vec<MetadataField>, Vec<String>
         notes.push(format!("ID3v{v} tag found."));
     }
     for (key, id, group) in MP3_FIELDS {
-        fields.push(MetadataField { key: (*key).into(), value: mp3_value(t, id), category: (*group).into(), editable: true });
+        fields.push(MetadataField { key: (*key).into(), value: mp3_value(t, id), category: (*group).into(), editable: true, ..Default::default() });
     }
     for f in t.frames().filter(|f| !known.contains(&f.id())).take(30) {
         let v = match f.content() {
@@ -76,7 +76,7 @@ pub fn read_mp3_metadata(path: &Path) -> Result<(Vec<MetadataField>, Vec<String>
             Content::ExtendedText(x) => format!("{}: {}", x.description, x.value),
             _ => "(binary or complex data)".to_string(),
         };
-        fields.push(MetadataField { key: f.id().into(), value: v, category: "Other frames".into(), editable: false });
+        fields.push(MetadataField { key: f.id().into(), value: v, category: "Other frames".into(), editable: false, ..Default::default() });
     }
 
     // Legacy ID3v1 block (last 128 bytes), shown read-only.
@@ -88,7 +88,7 @@ pub fn read_mp3_metadata(path: &Path) -> Result<(Vec<MetadataField>, Vec<String>
             ("Album", read_padded_str(&tg[63..93])), ("Year", read_padded_str(&tg[93..97])),
             ("Comment", read_padded_str(&tg[97..127])), ("Genre code", tg[127].to_string()),
         ] {
-            fields.push(MetadataField { key: format!("{k} (ID3v1)"), value: v, category: "Legacy ID3v1".into(), editable: false });
+            fields.push(MetadataField { key: format!("{k} (ID3v1)"), value: v, category: "Legacy ID3v1".into(), editable: false, ..Default::default() });
         }
     }
     Ok((fields, notes))

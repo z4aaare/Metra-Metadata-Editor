@@ -2,6 +2,34 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.4.0] - 2026-12-19
+
+### Added
+- **More image formats** through one unified property model. Fields carry a `kind` (Text, Tags, Rating, Date, Number, Enum, Coordinate, Picture) and a canonical Windows-style id (`System.Photo.CameraModel`, ...), so the UI renders by kind with almost no per-format code.
+  - **JPEG:** the existing ~45 fields plus **Orientation** and **RatingPercent** (kept in step with Rating, like Windows does). **Tags** are `;`-separated and shown as chips.
+  - **PNG:** `eXIf` + XMP (`iTXt`) + `tEXt`, so Windows Explorer and other readers agree. Free-form text keys still work. Metadata chunks are placed before the image data and every other chunk is copied byte for byte.
+  - **WebP:** read/write of the RIFF `EXIF` and `XMP ` chunks (a `VP8X` header is created when a simple file needs one).
+  - **TIFF / DNG / RAW (NEF, ARW, CR2, ORF, RW2):** **copy-on-write IFDs**. New IFD0/Exif/GPS IFDs and data are appended at the end and the 4-byte IFD0 pointer is flipped last, so image data and MakerNotes never move. Optional **XMP sidecar** export. Big files are patched in place, not rewritten.
+  - **HEIC / AVIF / JPEG XL:** read-only EXIF/XMP. Evaluated `little_exif`; writing risks corrupting ISO-BMFF item tables and adds to the APK size, so it is deferred (see `docs/ROADMAP.md`).
+- **Remove location** in one tap: strips GPS only (EXIF GPS IFD and XMP `exif:GPS*`, also inside a JPEG's XMP segment) and keeps everything else, then offers Share (Android) or Save a copy.
+- **Resume** an unfinished edit: the working copy and your unsaved field changes are saved to disk, and Metra offers to resume after Android kills it.
+- **Batch edit**: pick several files and apply Authors, Copyright, Tags, Title and Comments in one pass. Empty fields never erase, and Tags are merged with each file's own tags. Results are listed per file.
+- **Open with / Share to Metra**: `VIEW` and `SEND` intent filters for `image/*` and `audio/*`, patched into the manifest by CI, with a small Kotlin bridge that copies the incoming URI into the app cache.
+- **English + Indonesian.** Follows the phone language (`navigator.language` starting with `id`), with a manual override in Settings like the theme.
+- **Map offline state**: the draggable map shows "You are offline" instead of a broken frame and loads itself as soon as the connection is back.
+- CI runs `cargo test` and prints the APK size (with a 12 MB target / 15 MB cap check) on every build.
+- README now describes Metra as a personal side project and credits Claude, Gemini and GitHub Copilot.
+
+### Fixed
+- **Scrolling on Android WebView** is now done by the page itself (`html`/`window`) instead of the inner `#view` container.
+- **Lightbox zoom** is anchored at the pinch midpoint, mouse cursor or double-tap point instead of always zooming to the centre. Edge clamping is kept, and the offset resets at 100%.
+- TIFF/RAW width and height read correctly for LONG values and big-endian files.
+
+### Changed
+- Metadata saving goes through one `cmd_save_metadata` command for JPEG, PNG, WebP and TIFF/RAW. The older per-format commands remain.
+- Version is `0.4.0` with Android `versionCode` 4000 (above 0.3.2's 3002), the `identifier` is unchanged and the signing steps are untouched, so it installs over 0.3.2.
+- Audio via `lofty` is deferred to 0.5.0. MP3 editing is unchanged.
+
 ## [0.3.2] - 2026-12-17
 
 ### Fixed

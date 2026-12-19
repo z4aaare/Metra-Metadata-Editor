@@ -1,5 +1,15 @@
 # Roadmap: supporting more formats
 
+## Status after 0.4.0
+Done: format registry (field `kind` + canonical ids, unified `cmd_save_metadata`), PNG `eXIf`/XMP/`tEXt`, WebP `EXIF`/`XMP `, TIFF/DNG/RAW copy-on-write plus XMP sidecar, one-tap remove location, resume after kill, batch edit, Open with / Share to Metra, Indonesian, `cargo test` in CI.
+Next (0.5.0): audio through `lofty` (M4A, FLAC, OGG, Opus, WAV, AIFF, and possibly MP3), then MP4/MOV dates and PDF.
+
+### HEIC / AVIF / JPEG XL evaluation (0.4.0)
+- **Read** works: Metra parses the ISO-BMFF `meta` box (`iinf` + `iloc`) for the `Exif` and XMP items, and the JPEG XL `Exif` / `xml ` boxes.
+- **Write is deferred.** In HEIC/AVIF the Exif is an item whose offset and length live in `iloc`. Changing its size moves `mdat`, so every item offset must be rewritten (plus `iref`, thumbnails, grids, Live Photo and burst data). A bug here makes the photo unreadable. `little_exif` lists these formats, but it also adds size to an APK with a 12 MB target, and it has not been tried on real iPhone files. If it is adopted, write to a temp file, re-read it, and compare the image items before replacing anything.
+- JPEG XL is easier (independent boxes) and is the first candidate once there is real test data. Files with Brotli-compressed (`brob`) metadata stay read-only.
+
+
 Metra edits JPEG (EXIF), MP3 (ID3v2 + cover) and PNG (text). This is the plan to go wider, ordered by value per effort.
 Crate facts below were checked against the crates' own README/source.
 
@@ -30,6 +40,7 @@ Crate facts below were checked against the crates' own README/source.
 Android note: DNG/RAW/HEIC work only if the file picker returns the real file. Pick from Files → Internal storage, not Photos.
 
 ## Product ideas (beyond formats)
+Items 1, 2, 3, 4 and 7 shipped in 0.4.0.
 1. **Open with Metra / Share to Metra:** add intent filters (`VIEW`, `SEND` for `image/*`, `audio/*`) so you can edit straight from the gallery or file manager. Biggest day-to-day UX win. Needs a CI step that patches `AndroidManifest.xml` and a Tauri plugin or a Kotlin shim to read the incoming URI.
 2. **Batch edit:** pick many files, set author/copyright/album once. Same engine, loop over the work copies.
 3. **One-tap "Remove location before sharing".**

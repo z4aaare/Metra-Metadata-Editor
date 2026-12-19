@@ -5,7 +5,7 @@ use std::path::Path;
 
 const PNG_SIG: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
-fn crc32(data: &[u8]) -> u32 {
+pub(super) fn crc32(data: &[u8]) -> u32 {
     let mut crc: u32 = 0xFFFF_FFFF;
     for &b in data {
         crc ^= b as u32;
@@ -47,15 +47,15 @@ pub fn read_png_metadata(path: &Path) -> Result<Vec<MetadataField>, String> {
         if chunk_type == b"IHDR" && payload.len() >= 13 {
             let w = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]);
             let h = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]);
-            fields.push(MetadataField { key: "Dimensions".into(), value: format!("{w} x {h}"), category: "Image".into(), editable: false });
-            fields.push(MetadataField { key: "Width".into(), value: format!("{w} pixels"), category: "Image".into(), editable: false });
-            fields.push(MetadataField { key: "Height".into(), value: format!("{h} pixels"), category: "Image".into(), editable: false });
-            fields.push(MetadataField { key: "Bit depth".into(), value: format!("{}", payload[8]), category: "Image".into(), editable: false });
+            fields.push(MetadataField { key: "Dimensions".into(), value: format!("{w} x {h}"), category: "Image".into(), editable: false, ..Default::default() });
+            fields.push(MetadataField { key: "Width".into(), value: format!("{w} pixels"), category: "Image".into(), editable: false, ..Default::default() });
+            fields.push(MetadataField { key: "Height".into(), value: format!("{h} pixels"), category: "Image".into(), editable: false, ..Default::default() });
+            fields.push(MetadataField { key: "Bit depth".into(), value: format!("{}", payload[8]), category: "Image".into(), editable: false, ..Default::default() });
         } else if chunk_type == b"tEXt" {
             if let Some(nul_idx) = payload.iter().position(|&b| b == 0) {
                 let key = String::from_utf8_lossy(&payload[..nul_idx]).to_string();
                 let val = String::from_utf8_lossy(&payload[nul_idx + 1..]).to_string();
-                fields.push(MetadataField { key, value: val, category: "Description".into(), editable: true });
+                fields.push(MetadataField { key, value: val, category: "Description".into(), editable: true, ..Default::default() });
             }
         }
 
@@ -138,6 +138,10 @@ pub(super) fn read_u32(buf: &[u8], off: usize, le: bool) -> Option<u32> {
     Some(if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) })
 }
 
+fn read_dim(b: &[u8], ty: u16, off: usize, le: bool) -> Option<u32> {
+    if ty == 3 { read_u16(b, off, le).map(u32::from) } else { read_u32(b, off, le) }
+}
+
 fn read_rational(buf: &[u8], off: usize, le: bool) -> Option<(u32, u32)> {
     Some((read_u32(buf, off, le)?, read_u32(buf, off + 4, le)?))
 }
@@ -193,7 +197,7 @@ pub fn parse_exif_block(tiff: &[u8], fields: &mut Vec<MetadataField>) -> Option<
     let mut gps_ifd_off: Option<usize> = None;
 
     let mut push = |key: &str, value: String, cat: &str| {
-        fields.push(MetadataField { key: key.into(), value, category: cat.into(), editable: false });
+        fields.push(MetadataField { key: key.into(), value, category: cat.into(), editable: false, ..Default::default() });
     };
 
     if let Some(cnt) = read_u16(tiff, ifd0_off, le) {
@@ -202,8 +206,8 @@ pub fn parse_exif_block(tiff: &[u8], fields: &mut Vec<MetadataField>) -> Option<
             let (Some(tag), Some(ty), Some(count)) = (read_u16(tiff, e, le), read_u16(tiff, e + 2, le), read_u32(tiff, e + 4, le)) else { break };
             let vo = e + 8;
             match tag {
-                0x0100 => if let Some(v) = read_u16(tiff, vo, le) { push("Width", format!("{v} pixels"), "Image"); },
-                0x0101 => if let Some(v) = read_u16(tiff, vo, le) { push("Height", format!("{v} pixels"), "Image"); },
+                0x0100 => if let Some(v) = read_dim(tiff, ty, vo, le) { push("Width", format!("{v} pixels"), "Image"); },
+                0x0101 => if let Some(v) = read_dim(tiff, ty, vo, le) { push("Height", format!("{v} pixels"), "Image"); },
                 0x0103 => if let Some(v) = read_u16(tiff, vo, le) { push("Compression", format!("{v}"), "Image"); },
                 0x0106 => if let Some(v) = read_u16(tiff, vo, le) { push("Photometric interpretation", format!("{v}"), "Advanced photo"); },
                 0x010E => if let Some(v) = extract_ascii(tiff, ty, count, vo, le) { push("Title", v, "Description"); },
@@ -212,6 +216,11 @@ pub fn parse_exif_block(tiff: &[u8], fields: &mut Vec<MetadataField>) -> Option<
                 0x011A => if let Some(v) = extract_rational_val(tiff, vo, le, false) { push("Horizontal resolution", format!("{v:.0} dpi"), "Image"); },
                 0x011B => if let Some(v) = extract_rational_val(tiff, vo, le, false) { push("Vertical resolution", format!("{v:.0} dpi"), "Image"); },
                 0x0128 => if let Some(v) = read_u16(tiff, vo, le) { push("Resolution unit", format!("{v}"), "Image"); },
+                0x0112 => if let Some(v) = read_u16(tiff, vo, le) {
+                    let n = super::exif_write::ORIENT.iter().find(|(k, _)| *k == v).map(|(_, n)| n.to_string()).unwrap_or_else(|| format!("Unknown ({v})"));
+                    push("Orientation", n, "Image");
+                },
+                0x4749 => if let Some(v) = read_u16(tiff, vo, le) { push("RatingPercent", format!("{v}"), "Description"); },
                 0x0131 => if let Some(v) = extract_ascii(tiff, ty, count, vo, le) { push("Program name", v, "Origin"); },
                 0x013B => if let Some(v) = extract_ascii(tiff, ty, count, vo, le) { push("Authors", v, "Origin"); },
                 0x4746 => if let Some(v) = read_u16(tiff, vo, le) { push("Rating", format!("{v}"), "Description"); },
@@ -359,7 +368,7 @@ pub fn read_jpeg_metadata(path: &Path) -> Result<(Vec<MetadataField>, Option<Gps
 
         if marker == 0xFE {
             let comment = String::from_utf8_lossy(payload).to_string();
-            fields.push(MetadataField { key: "Comments".into(), value: comment, category: "Description".into(), editable: true });
+            fields.push(MetadataField { key: "Comments".into(), value: comment, category: "Description".into(), editable: true, ..Default::default() });
         } else if marker == 0xE1 && payload.starts_with(b"Exif\0\0") {
             if let Some(parsed_gps) = parse_exif_block(&payload[6..], &mut fields) {
                 gps = Some(parsed_gps);
@@ -368,17 +377,17 @@ pub fn read_jpeg_metadata(path: &Path) -> Result<(Vec<MetadataField>, Option<Gps
             if payload.len() >= 5 {
                 let h = u16::from_be_bytes([payload[1], payload[2]]);
                 let w = u16::from_be_bytes([payload[3], payload[4]]);
-                fields.push(MetadataField { key: "Dimensions".into(), value: format!("{w} x {h}"), category: "Image".into(), editable: false });
-                fields.push(MetadataField { key: "Width".into(), value: format!("{w} pixels"), category: "Image".into(), editable: false });
-                fields.push(MetadataField { key: "Height".into(), value: format!("{h} pixels"), category: "Image".into(), editable: false });
-                fields.push(MetadataField { key: "Bit depth".into(), value: format!("{}", payload[0] as u16 * payload[5] as u16), category: "Image".into(), editable: false });
+                fields.push(MetadataField { key: "Dimensions".into(), value: format!("{w} x {h}"), category: "Image".into(), editable: false, ..Default::default() });
+                fields.push(MetadataField { key: "Width".into(), value: format!("{w} pixels"), category: "Image".into(), editable: false, ..Default::default() });
+                fields.push(MetadataField { key: "Height".into(), value: format!("{h} pixels"), category: "Image".into(), editable: false, ..Default::default() });
+                fields.push(MetadataField { key: "Bit depth".into(), value: format!("{}", payload[0] as u16 * payload[5] as u16), category: "Image".into(), editable: false, ..Default::default() });
             }
         }
         pos += seg_len;
     }
 
     if !fields.iter().any(|f| f.key == "Comments") {
-        fields.push(MetadataField { key: "Comments".into(), value: String::new(), category: "Description".into(), editable: true });
+        fields.push(MetadataField { key: "Comments".into(), value: String::new(), category: "Description".into(), editable: true, ..Default::default() });
     }
     super::exif_write::finalize_fields(&mut fields);
     if gps.is_some() {
@@ -456,3 +465,18 @@ fn fmt_exposure(n: u32, d: u32) -> String {
 
 #[cfg(test)]
 pub fn fmt_exposure_for_test(n: u32, d: u32) -> String { fmt_exposure(n, d) }
+
+/// Fields for formats that carry a standalone EXIF block and/or an XMP packet (PNG, WebP, HEIF, JXL).
+/// XMP only fills values EXIF left empty.
+pub(super) fn exif_xmp_fields(exif: Option<&[u8]>, xmp: Option<&str>) -> (Vec<MetadataField>, Option<GpsCoordinates>) {
+    let mut fields = Vec::new();
+    let exif = exif.map(|e| e.strip_prefix(b"Exif\0\0").unwrap_or(e));
+    let gps = exif.and_then(|e| parse_exif_block(e, &mut fields));
+    super::exif_write::finalize_fields(&mut fields);
+    if let Some(x) = xmp {
+        for (k, v) in super::xmp::read(x) {
+            if let Some(f) = fields.iter_mut().find(|f| f.key == k && f.value.is_empty()) { f.value = v; }
+        }
+    }
+    (fields, gps)
+}

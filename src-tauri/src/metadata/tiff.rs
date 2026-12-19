@@ -1,0 +1,175 @@
+//! TIFF / DNG / RAW (NEF, ARW, CR2, ORF, RW2) metadata with **copy-on-write IFDs**.
+//!
+//! Nothing that already exists in the file is moved or rewritten: new IFD0 / Exif / GPS IFDs and their data are
+//! appended at the end, and the 4-byte IFD0 pointer in the header is flipped last. Image data, MakerNotes, SubIFDs
+//! and thumbnails keep their offsets. Cost is proportional to the edit, not to the file size.
+use super::exif_write::{apply_gps, plan_edits, serialize, E};
+use super::{create_backup, GpsCoordinates, MetadataField};
+use std::collections::HashSet;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+struct Rd { f: File, len: u64 }
+impl Rd {
+    fn open(path: &Path) -> Result<Rd, String> {
+        let mut f = File::open(path).map_err(|e| format!("Could not open file: {e}"))?;
+        let len = f.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
+        Ok(Rd { f, len })
+    }
+    fn at(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
+        if off.checked_add(n as u64)? > self.len { return None; }
+        self.f.seek(SeekFrom::Start(off)).ok()?;
+        let mut b = vec![0u8; n];
+        self.f.read_exact(&mut b).ok()?;
+        Some(b)
+    }
+}
+
+fn r16(b: &[u8], le: bool) -> u16 { if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) } }
+fn r32(b: &[u8], le: bool) -> u32 { if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) } }
+fn w16(le: bool, v: u16) -> [u8; 2] { if le { v.to_le_bytes() } else { v.to_be_bytes() } }
+fn w32(le: bool, v: u32) -> [u8; 4] { if le { v.to_le_bytes() } else { v.to_be_bytes() } }
+fn unit(ty: u16) -> u64 { match ty { 3 | 8 => 2, 4 | 9 | 11 => 4, 5 | 10 | 12 => 8, _ => 1 } }
+
+/// (little endian, offset of IFD0). Accepts classic TIFF and the RAW variants (ORF "IIRO", RW2 "IIU").
+fn header(rd: &mut Rd) -> Result<(bool, u32), String> {
+    let h = rd.at(0, 8).ok_or("File is too short for a TIFF header")?;
+    let le = match &h[0..2] { b"II" => true, b"MM" => false, _ => return Err("Not a TIFF-based file".into()) };
+    match r16(&h[2..4], le) {
+        42 | 0x4F52 | 0x5352 | 0x55 => Ok((le, r32(&h[4..8], le))),
+        43 => Err("BigTIFF is not supported".into()),
+        _ => Err("Not a TIFF-based file".into()),
+    }
+}
+
+struct RawIfd { entries: Vec<[u8; 12]>, next: u32 }
+
+fn read_ifd(rd: &mut Rd, off: u32, le: bool) -> Option<RawIfd> {
+    let n = r16(&rd.at(off as u64, 2)?, le) as usize;
+    if n == 0 || n > 4000 { return None; }
+    let b = rd.at(off as u64 + 2, n * 12 + 4)?;
+    let entries = b[..n * 12].chunks_exact(12).map(|c| { let mut a = [0u8; 12]; a.copy_from_slice(c); a }).collect();
+    Some(RawIfd { entries, next: r32(&b[n * 12..], le) })
+}
+
+fn tag_of(e: &[u8; 12], le: bool) -> u16 { r16(&e[0..2], le) }
+fn ptr_of(ifd: &RawIfd, tag: u16, le: bool) -> Option<u32> {
+    let e = ifd.entries.iter().find(|e| tag_of(e, le) == tag)?;
+    Some(r32(&e[8..12], le))
+}
+
+fn decode(rd: &mut Rd, e: &[u8; 12], le: bool, cap: u64) -> Option<E> {
+    let (ty, count) = (r16(&e[2..4], le), r32(&e[4..8], le));
+    let total = count as u64 * unit(ty);
+    if total > cap { return None; }
+    let data = if total <= 4 { e[8..8 + total as usize].to_vec() } else { rd.at(r32(&e[8..12], le) as u64, total as usize)? };
+    Some(E { tag: tag_of(e, le), ty, count, data })
+}
+
+fn decode_all(rd: &mut Rd, ifd: &RawIfd, le: bool, skip: &[u16], cap: u64) -> Vec<E> {
+    ifd.entries.iter().filter(|e| !skip.contains(&tag_of(e, le))).filter_map(|e| decode(rd, e, le, cap)).collect()
+}
+
+/// Reads IFD0 / Exif / GPS into a small standalone EXIF block (big blobs such as MakerNotes and strip tables are
+/// left out) so the normal EXIF parser can display it.
+pub fn read_compact_exif(path: &Path) -> Result<Vec<u8>, String> {
+    let mut rd = Rd::open(path)?;
+    let (le, off) = header(&mut rd)?;
+    let ifd0 = read_ifd(&mut rd, off, le).ok_or("Could not read the main IFD")?;
+    let l0 = decode_all(&mut rd, &ifd0, le, &[0x8769, 0x8825], 8192);
+    let l1 = ptr_of(&ifd0, 0x8769, le).and_then(|o| read_ifd(&mut rd, o, le)).map(|i| decode_all(&mut rd, &i, le, &[0x927C, 0xA005], 8192)).unwrap_or_default();
+    let l2 = ptr_of(&ifd0, 0x8825, le).and_then(|o| read_ifd(&mut rd, o, le)).map(|i| decode_all(&mut rd, &i, le, &[], 8192)).unwrap_or_default();
+    Ok(serialize(le, [l0, l1, l2]))
+}
+
+pub fn read_tiff_metadata(path: &Path) -> Result<(Vec<MetadataField>, Option<GpsCoordinates>), String> {
+    let block = read_compact_exif(path)?;
+    Ok(super::image_meta::exif_xmp_fields(Some(&block), None))
+}
+
+fn new_entry(le: bool, e: &E, buf: &mut Vec<u8>, base: u64) -> [u8; 12] {
+    let mut r = [0u8; 12];
+    r[0..2].copy_from_slice(&w16(le, e.tag));
+    r[2..4].copy_from_slice(&w16(le, e.ty));
+    r[4..8].copy_from_slice(&w32(le, e.count));
+    if e.data.len() <= 4 {
+        r[8..8 + e.data.len()].copy_from_slice(&e.data);
+    } else {
+        r[8..12].copy_from_slice(&w32(le, (base + buf.len() as u64) as u32));
+        buf.extend(&e.data);
+        if buf.len() % 2 == 1 { buf.push(0); }
+    }
+    r
+}
+
+fn write_ifd(le: bool, mut ents: Vec<[u8; 12]>, next: u32, buf: &mut Vec<u8>, base: u64) -> u32 {
+    ents.sort_by_key(|e| tag_of(e, le));
+    if buf.len() % 2 == 1 { buf.push(0); }
+    let off = base + buf.len() as u64;
+    buf.extend(w16(le, ents.len() as u16));
+    for e in &ents { buf.extend(e); }
+    buf.extend(w32(le, next));
+    off as u32
+}
+
+/// Applies `(field, value)` edits (same keys as JPEG; `GPS` with an empty value removes all location data).
+pub fn write_tiff_edits(path: &Path, edits: &[(String, String)], make_backup: bool) -> Result<(), String> {
+    let mut rd = Rd::open(path)?;
+    let (le, ifd0_off) = header(&mut rd)?;
+    if rd.len > (u32::MAX as u64) - (16 << 20) { return Err("File is too large for a classic TIFF to grow safely".into()); }
+    let ifd0 = read_ifd(&mut rd, ifd0_off, le).ok_or("Could not read the main IFD")?;
+    let exif_old = ptr_of(&ifd0, 0x8769, le).and_then(|o| read_ifd(&mut rd, o, le));
+    let mut gps_list = ptr_of(&ifd0, 0x8825, le).and_then(|o| read_ifd(&mut rd, o, le))
+        .map(|i| decode_all(&mut rd, &i, le, &[], 1 << 16)).unwrap_or_default();
+
+    let plan = plan_edits(le, edits)?;
+    if plan.strip_gps { gps_list.clear(); } else { apply_gps(le, &mut gps_list, &plan.gps)?; }
+
+    let base = rd.len + (rd.len & 1);
+    let mut buf: Vec<u8> = Vec::new();
+
+    let touched = |i: usize| -> HashSet<u16> { plan.set[i].iter().map(|e| e.tag).chain(plan.del[i].iter().copied()).collect() };
+    let (t0, t1) = (touched(0), touched(1));
+
+    let gps_off = if gps_list.is_empty() { None } else {
+        let ents = gps_list.iter().map(|e| new_entry(le, e, &mut buf, base)).collect();
+        Some(write_ifd(le, ents, 0, &mut buf, base))
+    };
+
+    let (ex_next, mut ex_raw) = match exif_old {
+        Some(i) => (i.next, i.entries.into_iter().filter(|e| !t1.contains(&tag_of(e, le))).collect::<Vec<_>>()),
+        None => (0, vec![]),
+    };
+    let mut ex_new: Vec<E> = plan.set[1].iter().map(|e| E { tag: e.tag, ty: e.ty, count: e.count, data: e.data.clone() }).collect();
+    let has_ver = ex_raw.iter().any(|e| tag_of(e, le) == 0x9000) || ex_new.iter().any(|e| e.tag == 0x9000);
+    if !has_ver && (!ex_raw.is_empty() || !ex_new.is_empty()) {
+        ex_new.push(E { tag: 0x9000, ty: 7, count: 4, data: b"0232".to_vec() });
+    }
+    let exif_off = if ex_raw.is_empty() && ex_new.is_empty() { None } else {
+        ex_raw.extend(ex_new.iter().map(|e| new_entry(le, e, &mut buf, base)));
+        Some(write_ifd(le, ex_raw, ex_next, &mut buf, base))
+    };
+
+    let mut ents: Vec<[u8; 12]> = ifd0.entries.iter()
+        .filter(|e| { let t = tag_of(e, le); t != 0x8769 && t != 0x8825 && !t0.contains(&t) })
+        .copied().collect();
+    ents.extend(plan.set[0].iter().map(|e| new_entry(le, e, &mut buf, base)));
+    for (tag, off) in [(0x8769u16, exif_off), (0x8825, gps_off)] {
+        if let Some(o) = off {
+            ents.push(new_entry(le, &E { tag, ty: 4, count: 1, data: w32(le, o).to_vec() }, &mut buf, base));
+        }
+    }
+    let new_ifd0 = write_ifd(le, ents, ifd0.next, &mut buf, base);
+    if base + buf.len() as u64 > u32::MAX as u64 { return Err("File is too large for a classic TIFF to grow safely".into()); }
+    drop(rd);
+
+    if make_backup { create_backup(path)?; }
+    let mut f = OpenOptions::new().read(true).write(true).open(path).map_err(|e| format!("Could not open file for writing: {e}"))?;
+    if base > f.metadata().map_err(|e| e.to_string())?.len() { f.seek(SeekFrom::End(0)).and_then(|_| f.write_all(&[0])).map_err(|e| e.to_string())?; }
+    f.seek(SeekFrom::Start(base)).and_then(|_| f.write_all(&buf)).map_err(|e| format!("Could not save file: {e}"))?;
+    f.sync_all().map_err(|e| e.to_string())?;
+    // Commit: flip the IFD0 pointer last, so a crash before this point leaves the file exactly as it was.
+    f.seek(SeekFrom::Start(4)).and_then(|_| f.write_all(&w32(le, new_ifd0))).map_err(|e| format!("Could not save file: {e}"))?;
+    f.sync_all().map_err(|e| e.to_string())
+}

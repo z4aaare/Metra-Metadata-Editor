@@ -1,4 +1,5 @@
-//! Minimal EXIF writer for JPEG. Existing tags are kept; only edited ones change.
+//! EXIF model + writer. Used by JPEG, PNG (eXIf), WebP (EXIF chunk) and, through `plan_edits`, TIFF/RAW copy-on-write.
+//! Existing tags are kept; only edited ones change.
 //! shortcut: IFD1 (thumbnail) and the Interop pointer are dropped and MakerNote is copied as-is;
 //! upgrade to a full EXIF crate if exact vendor-note fidelity matters.
 use super::image_meta::{extract_raw, read_u16, read_u32};
@@ -9,8 +10,8 @@ use std::path::Path;
 
 type Names = &'static [(u16, &'static str)];
 #[derive(Clone, Copy)]
-enum K { Ascii, Short, Rat, SRat, Enum(Names) }
-struct Spec { key: &'static str, cat: &'static str, ifd: usize, tags: &'static [u16], kind: K }
+pub(super) enum K { Ascii, Short, Rat, SRat, Enum(Names) }
+pub(super) struct Spec { pub key: &'static str, pub cat: &'static str, ifd: usize, tags: &'static [u16], pub kind: K }
 
 const METER: Names = &[(1, "Average"), (2, "Center Weighted Average"), (3, "Spot"), (5, "Pattern")];
 const PROG: Names = &[(0, "Unknown"), (1, "Manual"), (2, "Normal"), (3, "Aperture priority"), (4, "Shutter priority")];
@@ -20,15 +21,21 @@ const SAT: Names = &[(0, "Normal"), (1, "Low"), (2, "High")];
 const FLASH: Names = &[(0, "No flash, compulsory"), (1, "Flash fired")];
 const COLOR: Names = &[(1, "sRGB"), (65535, "Uncalibrated")];
 const RATING: Names = &[(1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5")];
+pub const ORIENT: Names = &[
+    (1, "Normal"), (2, "Mirror horizontal"), (3, "Rotate 180"), (4, "Mirror vertical"),
+    (5, "Mirror horizontal and rotate 270 CW"), (6, "Rotate 90 CW"),
+    (7, "Mirror horizontal and rotate 90 CW"), (8, "Rotate 270 CW"),
+];
 
 macro_rules! s {
     ($k:expr, $c:expr, $i:expr, [$($t:expr),+], $kind:expr) => { Spec { key: $k, cat: $c, ifd: $i, tags: &[$($t),+], kind: $kind } };
 }
 // ifd: 0 = main, 1 = Exif sub-IFD. Windows XP* tags (0x9C9B..0x9C9F) are written as UTF-16.
-const SPECS: &[Spec] = &[
+pub(super) const SPECS: &[Spec] = &[
     s!("Title", "Description", 0, [0x010E, 0x9C9B], K::Ascii),
     s!("Subject", "Description", 0, [0x9C9F], K::Ascii),
     s!("Rating", "Description", 0, [0x4746], K::Enum(RATING)),
+    s!("RatingPercent", "Description", 0, [0x4749], K::Short),
     s!("Tags", "Description", 0, [0x9C9E], K::Ascii),
     s!("Comments", "Description", 0, [0x9C9C], K::Ascii),
     s!("Authors", "Origin", 0, [0x013B, 0x9C9D], K::Ascii),
@@ -52,6 +59,7 @@ const SPECS: &[Spec] = &[
     s!("Horizontal resolution", "Image", 0, [0x011A], K::Rat),
     s!("Vertical resolution", "Image", 0, [0x011B], K::Rat),
     s!("Resolution unit", "Image", 0, [0x0128], K::Short),
+    s!("Orientation", "Image", 0, [0x0112], K::Enum(ORIENT)),
     s!("Color representation", "Image", 1, [0xA001], K::Enum(COLOR)),
     s!("Exposure program", "Advanced photo", 1, [0x8822], K::Enum(PROG)),
     s!("White balance", "Advanced photo", 1, [0xA403], K::Enum(WB)),
@@ -65,7 +73,7 @@ const SPECS: &[Spec] = &[
     s!("Lens maker", "Advanced photo", 1, [0xA433], K::Ascii),
     s!("Lens model", "Advanced photo", 1, [0xA434], K::Ascii),
 ];
-const GPS_KEYS: [&str; 3] = ["Latitude", "Longitude", "Altitude"];
+pub(super) const GPS_KEYS: [&str; 3] = ["Latitude", "Longitude", "Altitude"];
 
 /// Drop-down choices for enum-like fields (key -> allowed values), so the UI never guesses.
 pub fn field_options() -> HashMap<String, Vec<String>> {
@@ -88,14 +96,14 @@ pub fn finalize_fields(fields: &mut Vec<MetadataField>) {
     let missing = SPECS.iter().map(|s| (s.key, s.cat)).chain(GPS_KEYS.iter().map(|k| (*k, "GPS")));
     for (key, cat) in missing {
         if !seen.contains(key) {
-            fields.push(MetadataField { key: key.into(), value: String::new(), category: cat.into(), editable: true });
+            fields.push(MetadataField { key: key.into(), value: String::new(), category: cat.into(), editable: true, ..Default::default() });
         }
     }
 }
 
-struct E { tag: u16, ty: u16, count: u32, data: Vec<u8> }
+pub(super) struct E { pub tag: u16, pub ty: u16, pub count: u32, pub data: Vec<u8> }
 
-fn parse_ifd(t: &[u8], off: usize, le: bool) -> Vec<E> {
+pub(super) fn parse_ifd(t: &[u8], off: usize, le: bool) -> Vec<E> {
     let mut v = Vec::new();
     let Some(n) = read_u16(t, off, le) else { return v };
     for i in 0..n as usize {
@@ -162,7 +170,7 @@ fn ascii_e(tag: u16, s: &str) -> E {
     E { tag, ty: 2, count: d.len() as u32, data: d }
 }
 
-fn encode(le: bool, kind: K, tag: u16, v: &str, key: &str) -> Result<E, String> {
+pub(super) fn encode(le: bool, kind: K, tag: u16, v: &str, key: &str) -> Result<E, String> {
     let bad = || format!("\"{v}\" is not a valid value for {key}");
     Ok(match kind {
         K::Ascii if (0x9C9B..=0x9C9F).contains(&tag) => {
@@ -193,7 +201,7 @@ fn encode(le: bool, kind: K, tag: u16, v: &str, key: &str) -> Result<E, String> 
     })
 }
 
-fn norm_date(v: &str) -> Result<String, String> {
+pub(super) fn norm_date(v: &str) -> Result<String, String> {
     let v = v.trim().replace('T', " ");
     if v.is_empty() { return Ok(v); }
     let (d, t) = v.split_once(' ').ok_or("Date must look like 2026:12:31 23:59:59")?;
@@ -210,7 +218,7 @@ fn dms(le: bool, deg: f64) -> Vec<u8> {
     [rat_bytes(le, (d as u32, 1)), rat_bytes(le, (m as u32, 1)), rat_bytes(le, ((s * 10000.0).round() as u32, 10000))].concat()
 }
 
-fn apply_gps(le: bool, g: &mut Vec<E>, inp: &HashMap<&str, &str>) -> Result<(), String> {
+pub(super) fn apply_gps(le: bool, g: &mut Vec<E>, inp: &HashMap<String, String>) -> Result<(), String> {
     if inp.contains_key("Latitude") || inp.contains_key("Longitude") {
         let get = |k: &str| inp.get(k).map(|s| s.trim()).unwrap_or("");
         g.retain(|e| !(1..=4).contains(&e.tag));
@@ -231,13 +239,15 @@ fn apply_gps(le: bool, g: &mut Vec<E>, inp: &HashMap<&str, &str>) -> Result<(), 
             g.push(E { tag: 6, ty: 5, count: 1, data: rat_bytes(le, rat(v.abs())) });
         }
     }
-    if !g.is_empty() && !g.iter().any(|e| e.tag == 0) {
+    if g.iter().all(|e| e.tag == 0) {
+        g.clear(); // only the version tag is left: no location data, drop the whole GPS IFD
+    } else if !g.iter().any(|e| e.tag == 0) {
         g.push(E { tag: 0, ty: 1, count: 4, data: vec![2, 3, 0, 0] });
     }
     Ok(())
 }
 
-fn serialize(le: bool, [mut ifd0, mut exif, mut gps]: [Vec<E>; 3]) -> Vec<u8> {
+pub(super) fn serialize(le: bool, [mut ifd0, mut exif, mut gps]: [Vec<E>; 3]) -> Vec<u8> {
     let size = |n: usize| if n == 0 { 0 } else { 2 + 12 * n + 4 };
     let extra = (!exif.is_empty()) as usize + (!gps.is_empty()) as usize;
     let o1 = 8 + size(ifd0.len() + extra);
@@ -272,23 +282,86 @@ fn serialize(le: bool, [mut ifd0, mut exif, mut gps]: [Vec<E>; 3]) -> Vec<u8> {
     out
 }
 
-/// Applies `(field, value)` edits on top of the existing TIFF/EXIF block. An empty value removes the tag.
-pub fn build_exif(old: Option<&[u8]>, edits: &[(String, String)]) -> Result<Vec<u8>, String> {
-    let (le, mut l) = old.and_then(parse_tiff).unwrap_or((true, [vec![], vec![], vec![]]));
-    let mut gps_in = HashMap::new();
+/// Normalises a Tags value: `;`-separated, trimmed, no empties, no duplicates (first spelling wins).
+pub fn norm_tags(s: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for t in s.split(';').map(str::trim).filter(|t| !t.is_empty()) {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(t)) { out.push(t); }
+    }
+    out.join(";")
+}
+
+/// True for keys that live in EXIF (registry fields, GPS parts, and the whole-GPS clear key).
+pub fn is_exif_key(k: &str) -> bool { SPECS.iter().any(|s| s.key == k) || GPS_KEYS.contains(&k) || k == "GPS" }
+
+const PCT_OF_STARS: [&str; 6] = ["", "1", "25", "50", "75", "99"];
+fn stars_of_pct(p: u32) -> &'static str {
+    match p { 0 => "", 1..=12 => "1", 13..=37 => "2", 38..=62 => "3", 63..=87 => "4", _ => "5" }
+}
+
+/// What an edit list means in EXIF terms, independent of where the EXIF lives (JPEG, PNG, WebP, TIFF).
+/// `set`/`del` are indexed by IFD (0 = main, 1 = Exif sub-IFD).
+pub(super) struct Plan { pub set: [Vec<E>; 2], pub del: [Vec<u16>; 2], pub gps: HashMap<String, String>, pub strip_gps: bool }
+
+fn put(le: bool, p: &mut Plan, key: &str, val: &str) -> Result<(), String> {
+    let sp = SPECS.iter().find(|s| s.key == key).ok_or_else(|| format!("{key} can't be edited"))?;
+    for &t in sp.tags {
+        p.set[sp.ifd].retain(|e| e.tag != t);
+        p.del[sp.ifd].retain(|x| *x != t);
+        if val.is_empty() { p.del[sp.ifd].push(t); } else { p.set[sp.ifd].push(encode(le, sp.kind, t, val, key)?); }
+    }
+    Ok(())
+}
+
+pub(super) fn plan_edits(le: bool, edits: &[(String, String)]) -> Result<Plan, String> {
+    let mut p = Plan { set: [vec![], vec![]], del: [vec![], vec![]], gps: HashMap::new(), strip_gps: false };
+    let (mut rating, mut pct): (Option<String>, Option<String>) = (None, None);
     for (k, v) in edits {
-        if GPS_KEYS.contains(&k.as_str()) {
-            gps_in.insert(k.as_str(), v.as_str());
+        if k == "GPS" {
+            if !v.trim().is_empty() { return Err("GPS can only be cleared, not set".into()); }
+            p.strip_gps = true;
             continue;
         }
-        let sp = SPECS.iter().find(|s| s.key == k).ok_or_else(|| format!("{k} can't be edited"))?;
-        let val = if k.starts_with("Date") { norm_date(v)? } else { v.trim().to_string() };
-        for &t in sp.tags {
-            l[sp.ifd].retain(|e| e.tag != t);
-            if !val.is_empty() { l[sp.ifd].push(encode(le, sp.kind, t, &val, k)?); }
+        if GPS_KEYS.contains(&k.as_str()) { p.gps.insert(k.clone(), v.clone()); continue; }
+        if !SPECS.iter().any(|s| s.key == k) { return Err(format!("{k} can't be edited")); }
+        let val = match k.as_str() {
+            "Date taken" | "Date acquired" => norm_date(v)?,
+            "Tags" => norm_tags(v),
+            _ => v.trim().to_string(),
+        };
+        if k == "RatingPercent" && !val.is_empty() && (!val.bytes().all(|b| b.is_ascii_digit()) || val.parse::<u32>().map_or(true, |n| n > 100)) {
+            return Err("RatingPercent must be a whole number from 0 to 100".into());
         }
+        if k == "Rating" { rating = Some(val.clone()); }
+        if k == "RatingPercent" { pct = Some(val.clone()); }
+        put(le, &mut p, k, &val)?;
     }
-    apply_gps(le, &mut l[2], &gps_in)?;
+    // Windows keeps Rating (1-5) and RatingPercent in step; do the same when only one of them is edited.
+    match (rating, pct) {
+        (Some(r), None) => {
+            let n: usize = r.parse().unwrap_or(0);
+            put(le, &mut p, "RatingPercent", PCT_OF_STARS.get(n).copied().unwrap_or(""))?;
+        }
+        (None, Some(x)) => {
+            let n: u32 = x.parse().unwrap_or(0);
+            put(le, &mut p, "Rating", stars_of_pct(n))?;
+        }
+        _ => {}
+    }
+    Ok(p)
+}
+
+/// Applies `(field, value)` edits on top of the existing TIFF/EXIF block. An empty value removes the tag.
+/// The special key `GPS` with an empty value drops the whole GPS IFD.
+pub fn build_exif(old: Option<&[u8]>, edits: &[(String, String)]) -> Result<Vec<u8>, String> {
+    let (le, mut l) = old.and_then(parse_tiff).unwrap_or((true, [vec![], vec![], vec![]]));
+    let Plan { set, del, gps, strip_gps } = plan_edits(le, edits)?;
+    for (i, set_i) in set.into_iter().enumerate() {
+        let touched: HashSet<u16> = set_i.iter().map(|e| e.tag).chain(del[i].iter().copied()).collect();
+        l[i].retain(|e| !touched.contains(&e.tag));
+        l[i].extend(set_i);
+    }
+    if strip_gps { l[2].clear(); } else { apply_gps(le, &mut l[2], &gps)?; }
     if !l[1].is_empty() && !l[1].iter().any(|e| e.tag == 0x9000) {
         l[1].push(E { tag: 0x9000, ty: 7, count: 4, data: b"0232".to_vec() });
     }
@@ -326,6 +399,7 @@ pub fn write_jpeg_exif(path: &Path, edits: &[(String, String)], make_backup: boo
         Some((s, e)) if s >= ins => { out.extend(&data[ins..s]); out.extend(&data[e..]); }
         _ => out.extend(&data[ins..]),
     }
+    if edits.iter().any(|(k, _)| k == "GPS") { super::xmp::sanitize_jpeg_xmp_gps(&mut out); }
     if make_backup { create_backup(path)?; }
     fs::write(path, out).map_err(|e| format!("Could not save JPEG: {e}"))
 }

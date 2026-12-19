@@ -1,6 +1,6 @@
 [package]
 name = "metra"
-version = "0.3.2"
+version = "0.4.0"
 description = "Metadata & hex editor for Android and desktop"
 authors = ["Metra"]
 edition = "2021"
@@ -19,6 +19,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.10"
 hex = "0.4"
 filetime = "0.2"

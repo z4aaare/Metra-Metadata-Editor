@@ -2,7 +2,9 @@
 const files = new Map();
 const images = new Map(); // picked cover images
 const nowIso = () => new Date().toISOString().slice(0, 19);
-const F = (key, value, category, editable = false) => ({ key, value, category, editable });
+const KIND = { Rating: "Rating", Tags: "Tags", "Date taken": "Date", "Date acquired": "Date", Latitude: "Coordinate", Longitude: "Coordinate", Altitude: "Coordinate", "ISO speed": "Number", "Focal length": "Number", "F-stop": "Number", Year: "Number", BPM: "Number", "Metering mode": "Enum", "Flash mode": "Enum", "White balance": "Enum", Orientation: "Enum" };
+const OPTS = { "Metering mode": ["Average", "Center Weighted Average", "Spot", "Pattern"], "Flash mode": ["No flash, compulsory", "Flash fired"], "White balance": ["Auto", "Manual"], Orientation: ["Normal", "Rotate 90 CW", "Rotate 180", "Rotate 270 CW"] };
+const F = (key, value, category, editable = false, custom = false) => ({ key, value, category, editable, kind: editable ? KIND[key] || "Text" : "Text", options: OPTS[key] || [], multiline: ["Lyrics", "Comment", "Comments"].includes(key), custom, id: "" });
 const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
 
 function sampleBytes(kind) {
@@ -23,12 +25,12 @@ function inspectOf(f) {
       ...E("Description", ["Title", "Subject", "Rating", "Tags", "Comments"]),
       ...E("Origin", ["Authors", "Copyright", "Date taken", "Program name"]),
       ...E("Camera", ["Camera maker", "Camera model", "F-stop", "Exposure time", "ISO speed", "Focal length", "Metering mode", "Flash mode", "White balance"]),
-      ...E("GPS", ["Latitude", "Longitude", "Altitude"])];
+      ...E("GPS", ["Latitude", "Longitude", "Altitude"]), F("Orientation", x.Orientation || "", "Image", true)];
     gps = x.Latitude ? { lat: parseFloat(x.Latitude), lon: parseFloat(x.Longitude), altitude: 5, label: "" } : null;
     notes = ["GPS coordinates found."];
   } else if (f.kind === "png") {
     mf = "PNG Chunks (IHDR / tEXt)";
-    fields = [F("Dimensions", "128 x 128", "Image"), F("Bit depth", "8", "Image"), ...f.text.map(([k, v]) => F(k, v, "Description", true))];
+    fields = [F("Dimensions", "128 x 128", "Image"), F("Bit depth", "8", "Image"), ...f.text.map(([k, v]) => F(k, v, "Text chunks", true, true))];
   } else if (f.kind === "mp3") {
     mf = "MP3 ID3v2 Tags";
     const x = f.id3, E = (cat, keys) => keys.map((k) => F(k, x[k] || "", cat, true));
@@ -37,7 +39,8 @@ function inspectOf(f) {
       F("Title (ID3v1)", "Demo Track", "Legacy ID3v1")];
     notes = ["ID3v2.3 tag found."];
   }
-  return { properties: { path: f.path, file_name: f.name, extension: "", size_bytes: b.length, detected_format: fmt[0], mime_type: fmt[1], magic_hex: [...b.slice(0, 16)].map((x) => x.toString(16).padStart(2, "0").toUpperCase()).join(""), sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", readonly: f.ro, created_iso: t, modified_iso: f.m, accessed_iso: f.a }, metadata_format: mf, fields, gps, notes };
+  const caps = f.kind === "jpg" || f.kind === "png" ? { writable: true, can_strip_gps: true, can_clear: true } : f.kind === "mp3" ? { writable: true, can_strip_gps: false, can_clear: true } : { writable: false, can_strip_gps: false, can_clear: false };
+  return { ...caps, properties: { path: f.path, file_name: f.name, extension: "", size_bytes: b.length, detected_format: fmt[0], mime_type: fmt[1], magic_hex: [...b.slice(0, 16)].map((x) => x.toString(16).padStart(2, "0").toUpperCase()).join(""), sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", readonly: f.ro, created_iso: t, modified_iso: f.m, accessed_iso: f.a }, metadata_format: mf, fields, gps, notes };
 }
 function canvasPng() {
   const c = document.createElement("canvas"); c.width = 640; c.height = 420;
@@ -57,6 +60,17 @@ const cmds = {
   async cmd_inspect_file({ path }) { return inspectOf(files.get(path)); },
   async cmd_read_bytes() { return canvasPng(); },
   async cmd_save_jpeg_metadata({ path, edits }) { (edits || []).forEach(([k, v]) => (files.get(path).exif[k] = v)); return inspectOf(files.get(path)); },
+  async cmd_save_metadata({ path, edits }) {
+    const f = files.get(path);
+    (edits || []).forEach(([k, v]) => { if (f.kind === "png" && !(k in KIND) && !["Title", "Authors", "Copyright", "Comments"].includes(k)) { f.text = f.text.filter(([x]) => x !== k); if (v) f.text.push([k, v]); } else f.exif[k] = v; });
+    return inspectOf(f);
+  },
+  async cmd_strip_gps({ path }) { const f = files.get(path); delete f.exif.Latitude; delete f.exif.Longitude; delete f.exif.Altitude; return inspectOf(f); },
+  async cmd_clear_metadata({ path }) { const f = files.get(path); f.exif = {}; f.text = []; return inspectOf(f); },
+  async cmd_session_save({ json }) { window.__session = json; },
+  async cmd_session_load() { return window.__session || null; },
+  async cmd_session_clear() { window.__session = null; },
+  async cmd_export_sidecar({ dest }) { window.__lastSidecar = dest; },
   async cmd_field_options() { return { Rating: ["1", "2", "3", "4", "5"], "Metering mode": ["Average", "Center Weighted Average", "Spot", "Pattern"], "Flash mode": ["No flash, compulsory", "Flash fired"], "White balance": ["Auto", "Manual"] }; },
   async cmd_save_png_metadata({ path, entries }) { files.get(path).text = entries; return inspectOf(files.get(path)); },
   async cmd_save_mp3_tags({ path, edits, cover, removeCover }) {
@@ -88,6 +102,8 @@ window.__mock = {
     i.onchange = async () => { const f = i.files[0]; if (!f) return res(null); const k = `mock://img/${f.name}`; images.set(k, await f.arrayBuffer()); res(k); };
     i.click();
   }),
+  pickMany: async () => null,
+  pickDir: async () => null,
   pickSave: async (name) => `mock://saved/${name}`,
   openUrl: async (u) => { window.__lastUrl = u; },
 };

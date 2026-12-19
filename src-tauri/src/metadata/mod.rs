@@ -2,9 +2,18 @@ pub mod audio_meta;
 pub mod exif_write;
 pub mod fs_attrs;
 pub mod image_meta;
+pub mod isobmff;
+pub mod png;
+pub mod registry;
+pub mod tiff;
+pub mod webp;
+pub mod write;
+pub mod xmp;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_040;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -28,12 +37,26 @@ pub struct FileProperties {
     pub accessed_iso: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MetadataField {
     pub key: String,
     pub value: String,
     pub category: String,
     pub editable: bool,
+    /// Canonical Windows-style property id (e.g. `System.Photo.CameraModel`), empty for custom fields.
+    #[serde(default)]
+    pub id: String,
+    /// How the UI renders it.
+    #[serde(default)]
+    pub kind: registry::Kind,
+    /// Allowed values for `Kind::Enum`.
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub multiline: bool,
+    /// Free-form key (PNG text chunk) rather than a registry field.
+    #[serde(default)]
+    pub custom: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +74,15 @@ pub struct FileInspection {
     pub fields: Vec<MetadataField>,
     pub gps: Option<GpsCoordinates>,
     pub notes: Vec<String>,
+    /// Metadata of this format can be written back.
+    #[serde(default)]
+    pub writable: bool,
+    /// "Remove location" works for this format.
+    #[serde(default)]
+    pub can_strip_gps: bool,
+    /// "Remove all" works for this format.
+    #[serde(default)]
+    pub can_clear: bool,
 }
 
 pub fn detect_magic(header: &[u8], ext: &str) -> (&'static str, &'static str) {
@@ -64,6 +96,19 @@ pub fn detect_magic(header: &[u8], ext: &str) -> (&'static str, &'static str) {
     // Camera RAW & TIFF-based formats
     if header.starts_with(b"FUJIFILMCCD-RAW") {
         return ("RAW (Fujifilm RAF)", "image/x-fuji-raf");
+    }
+    if header.starts_with(&[0, 0, 0, 0x0C, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A]) || header.starts_with(&[0xFF, 0x0A]) {
+        return ("JPEG XL Image", "image/jxl");
+    }
+    if header.len() >= 12 && &header[4..8] == b"ftyp" {
+        match &header[8..12] {
+            b"heic" | b"heix" | b"hevc" | b"hevx" | b"heim" | b"heis" | b"mif1" | b"msf1" => return ("HEIC Image", "image/heic"),
+            b"avif" | b"avis" => return ("AVIF Image", "image/avif"),
+            _ => {}
+        }
+    }
+    if header.starts_with(b"IIRO") || header.starts_with(b"IIRS") || header.starts_with(b"MMOR") {
+        return ("RAW (Olympus ORF)", "image/x-olympus-orf");
     }
     if header.len() >= 12 && &header[4..12] == b"ftypcrx " {
         return ("RAW (Canon CR3)", "image/x-canon-cr3");
@@ -81,7 +126,7 @@ pub fn detect_magic(header: &[u8], ext: &str) -> (&'static str, &'static str) {
             _ => ("TIFF / RAW Image", "image/tiff"),
         };
     }
-    if header.starts_with(&[0x49, 0x49, 0x55, 0x00]) && ext_lower == "rw2" {
+    if header.starts_with(&[0x49, 0x49, 0x55, 0x00]) {
         return ("RAW (Panasonic RW2)", "image/x-panasonic-rw2");
     }
     if header.starts_with(b"GIF87a") || header.starts_with(b"GIF89a") {
@@ -197,7 +242,7 @@ fn read_pdf_info(path: &Path) -> Vec<MetadataField> {
                         key: key.to_string(),
                         value: val,
                         category: "PDF Document".to_string(),
-                        editable: false,
+                        editable: false, ..Default::default()
                     });
                 }
             }
@@ -219,10 +264,16 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
 
     let fmt = properties.detected_format.as_str();
     if fmt == "PNG Image" {
-        metadata_format = "PNG Chunks (IHDR / tEXt)".to_string();
-        match image_meta::read_png_metadata(path) {
-            Ok(f) => fields = f,
+        metadata_format = "PNG eXIf / XMP / tEXt".to_string();
+        match png::read_png(path) {
+            Ok((f, g, n)) => { fields = f; gps = g; notes.extend(n); }
             Err(e) => notes.push(format!("PNG parser note: {e}")),
+        }
+    } else if fmt == "WebP Image" {
+        metadata_format = "WebP EXIF / XMP chunks".to_string();
+        match webp::read_webp(path) {
+            Ok((f, g)) => { fields = f; gps = g; }
+            Err(e) => notes.push(format!("WebP parser note: {e}")),
         }
     } else if fmt == "JPEG Image" {
         metadata_format = "JPEG EXIF / Camera / GPS / COM".to_string();
@@ -234,17 +285,18 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
             }
             Err(e) => notes.push(format!("JPEG parser note: {e}")),
         }
-    } else if fmt.starts_with("RAW (") || fmt == "TIFF / RAW Image" {
+    } else if write::is_tiff_family(fmt) {
         metadata_format = format!("{fmt} EXIF / IFD");
-        match image_meta::read_tiff_raw_metadata(path) {
-            Ok((f, raw_gps)) => {
-                fields = f;
-                gps = raw_gps;
-                if gps.is_some() {
-                    notes.push("GPS coordinates found.".to_string());
-                }
-            }
+        match tiff::read_tiff_metadata(path) {
+            Ok((f, raw_gps)) => { fields = f; gps = raw_gps; }
             Err(e) => notes.push(format!("RAW parser note: {e}")),
+        }
+    } else if fmt == "HEIC Image" || fmt == "AVIF Image" || fmt == "JPEG XL Image" {
+        metadata_format = format!("{fmt} EXIF / XMP (read-only)");
+        let r = if fmt == "JPEG XL Image" { isobmff::read_jxl(path) } else { isobmff::read_heif(path) };
+        match r {
+            Ok((f, g)) => { fields = f; gps = g; notes.push("Read-only: writing this format is not supported yet.".to_string()); }
+            Err(e) => notes.push(format!("Parser note: {e}")),
         }
     } else if fmt == "MP3 Audio" {
         metadata_format = "MP3 ID3v2 / ID3v1 Tags".to_string();
@@ -261,6 +313,10 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
     } else {
         notes.push("No format-specific metadata for this file type. Use Info to see file details and change timestamps.".to_string());
     }
+    if gps.is_some() { notes.push("GPS coordinates found.".to_string()); }
+    registry::annotate(&mut fields);
+    let (writable, can_clear) = (write::can_write(fmt) || fmt == "MP3 Audio", write::can_clear(fmt));
+    let can_strip_gps = write::can_write(fmt);
 
     Ok(FileInspection {
         properties,
@@ -268,5 +324,8 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
         fields,
         gps,
         notes,
+        writable,
+        can_strip_gps,
+        can_clear,
     })
 }

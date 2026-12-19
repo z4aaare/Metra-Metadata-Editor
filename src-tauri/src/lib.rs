@@ -1,7 +1,7 @@
 pub mod metadata;
 
 use filetime::FileTime;
-use metadata::{audio_meta, exif_write, fs_attrs, image_meta, inspect_file, resolve_save_target, FileInspection};
+use metadata::{audio_meta, exif_write, fs_attrs, image_meta, inspect_file, resolve_save_target, write, FileInspection};
 use serde::Serialize;
 use std::fs;
 use std::io::{Read, Write};
@@ -325,6 +325,123 @@ fn cmd_strip_mp3_tags(
     inspect_file(&target.to_string_lossy())
 }
 
+// ---------- 0.4.0: unified save, location removal, sidecar, session, batch ----------
+
+/// Saves `(field, value)` edits for any writable format (JPEG, PNG, WebP, TIFF/DNG/RAW).
+#[tauri::command]
+fn cmd_save_metadata(
+    app: AppHandle,
+    path: String,
+    edits: Vec<(String, String)>,
+    make_backup: bool,
+    save_mode: Option<String>,
+) -> Result<FileInspection, String> {
+    let path = ensure_in_work_dir(&app, &path)?;
+    let target = resolve_save_target(&path, save_mode.as_deref().unwrap_or("replace"))?;
+    write::save_metadata(&target, &edits, make_backup)?;
+    inspect_file(&target.to_string_lossy())
+}
+
+/// "Remove location": strips GPS only (EXIF GPS IFD + XMP exif:GPS*), keeps everything else.
+#[tauri::command]
+fn cmd_strip_gps(app: AppHandle, path: String, make_backup: bool) -> Result<FileInspection, String> {
+    let path = ensure_in_work_dir(&app, &path)?;
+    write::strip_gps(&path, make_backup)?;
+    inspect_file(&path.to_string_lossy())
+}
+
+#[tauri::command]
+fn cmd_clear_metadata(app: AppHandle, path: String, make_backup: bool, save_mode: Option<String>) -> Result<FileInspection, String> {
+    let path = ensure_in_work_dir(&app, &path)?;
+    let target = resolve_save_target(&path, save_mode.as_deref().unwrap_or("replace"))?;
+    write::clear_all(&target, make_backup)?;
+    inspect_file(&target.to_string_lossy())
+}
+
+/// Writes an XMP sidecar (`photo.xmp`) built from the working copy's fields to `dest`.
+#[tauri::command]
+fn cmd_export_sidecar(app: AppHandle, work_path: String, dest: String) -> Result<(), String> {
+    let work_path = ensure_in_work_dir(&app, &work_path)?;
+    let text = write::xmp_sidecar(&work_path)?;
+    if is_content_uri(&dest) {
+        let mut out = open_source(&app, &dest, true)?;
+        out.write_all(text.as_bytes()).map_err(|e| format!("Could not write file: {e}"))?;
+        out.flush().map_err(|e| e.to_string())
+    } else {
+        fs::write(&dest, text).map_err(|e| format!("Could not write file: {e}"))
+    }
+}
+
+const MAX_SESSION_BYTES: usize = 512 * 1024;
+
+fn session_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("session.json"))
+}
+
+/// Persists the unfinished edit (working-copy path, source, unsaved field changes) so it survives Android killing the app.
+#[tauri::command]
+fn cmd_session_save(app: AppHandle, json: String) -> Result<(), String> {
+    if json.len() > MAX_SESSION_BYTES { return Err("Session too large".into()); }
+    serde_json::from_str::<serde_json::Value>(&json).map_err(|_| "Invalid session data".to_string())?;
+    let p = session_file(&app)?;
+    if let Some(d) = p.parent() { let _ = fs::create_dir_all(d); }
+    let tmp = p.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| format!("Could not save session: {e}"))?;
+    fs::rename(&tmp, &p).map_err(|e| format!("Could not save session: {e}"))
+}
+
+/// Returns the saved session only if its working copy still exists inside the working folder.
+#[tauri::command]
+fn cmd_session_load(app: AppHandle) -> Result<Option<String>, String> {
+    let p = session_file(&app)?;
+    let Ok(text) = fs::read_to_string(&p) else { return Ok(None) };
+    let valid = serde_json::from_str::<serde_json::Value>(&text).ok()
+        .and_then(|v| v.get("path").and_then(|x| x.as_str()).map(str::to_string))
+        .map_or(false, |wp| ensure_in_work_dir(&app, &wp).map_or(false, |f| f.is_file()));
+    if valid { Ok(Some(text)) } else { let _ = fs::remove_file(&p); Ok(None) }
+}
+
+#[tauri::command]
+fn cmd_session_clear(app: AppHandle) -> Result<(), String> {
+    let _ = fs::remove_file(session_file(&app)?);
+    Ok(())
+}
+
+/// Copies several picked files into per-file folders of the working directory (replaces the current work).
+#[tauri::command]
+fn cmd_batch_import(app: AppHandle, sources: Vec<String>) -> Result<Vec<Imported>, String> {
+    if sources.is_empty() || sources.len() > 500 { return Err("Pick between 1 and 500 files".into()); }
+    let base = work_dir(&app)?;
+    let _ = fs::remove_file(session_file(&app)?);
+    let mut out = Vec::new();
+    for (i, source) in sources.iter().enumerate() {
+        let name = name_from_source(source);
+        let dir = base.join(format!("b{i}"));
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dest = dir.join(&name);
+        let mut src = open_source(&app, source, false)?;
+        if src.metadata().map_or(false, |m| m.len() > MAX_FILE_BYTES) { return Err(format!("{name} is larger than 512 MB")); }
+        let mut f = fs::File::create(&dest).map_err(|e| format!("Could not create working copy: {e}"))?;
+        std::io::copy(&mut src, &mut f).map_err(|e| format!("Could not copy {name}: {e}"))?;
+        out.push(Imported { path: dest.to_string_lossy().into_owned(), name });
+    }
+    Ok(out)
+}
+
+/// Applies common fields to every working copy; one bad file never stops the others.
+#[tauri::command]
+fn cmd_batch_apply(app: AppHandle, paths: Vec<String>, edits: Vec<(String, String)>) -> Result<Vec<write::BatchResult>, String> {
+    let mut out = Vec::new();
+    for p in paths {
+        let path = ensure_in_work_dir(&app, &p)?;
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+        let format = write::detect_format(&path).unwrap_or_default();
+        let r = write::batch_apply_one(&path, &edits);
+        out.push(write::BatchResult { path: p, name, format, ok: r.is_ok(), message: r.unwrap_or_else(|e| e) });
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 fn cmd_create_sample_file(kind: String) -> Result<String, String> {
     let mut p = std::env::temp_dir();
@@ -387,6 +504,15 @@ pub fn run() {
             cmd_read_source,
             cmd_strip_mp3_tags,
             cmd_create_sample_file,
+            cmd_save_metadata,
+            cmd_strip_gps,
+            cmd_clear_metadata,
+            cmd_export_sidecar,
+            cmd_session_save,
+            cmd_session_load,
+            cmd_session_clear,
+            cmd_batch_import,
+            cmd_batch_apply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -457,5 +583,42 @@ mod tests {
         assert!(bad("Latitude", "95"));
         assert!(bad("Metering mode", "Bogus"));
         assert!(bad("Width", "1"));
+    }
+
+    #[test]
+    fn jpeg_strip_gps_keeps_everything_else() {
+        let mut p = std::env::temp_dir();
+        p.push(format!("metra_strip_test_{}.jpg", std::process::id()));
+        write_sample_jpeg(&p).unwrap();
+        let e = |k: &str, v: &str| (k.to_string(), v.to_string());
+        write::save_metadata(&p, &[e("Title", "Keep me"), e("Tags", "x;y"), e("Orientation", "Rotate 90 CW"), e("Rating", "5"), e("Comments", "hello")], false).unwrap();
+        let before = inspect_file(&p.to_string_lossy()).unwrap();
+        assert!(before.gps.is_some() && before.can_strip_gps);
+        write::strip_gps(&p, false).unwrap();
+        let after = inspect_file(&p.to_string_lossy()).unwrap();
+        let _ = fs::remove_file(&p);
+        assert!(after.gps.is_none());
+        for k in ["Title", "Tags", "Orientation", "Rating", "RatingPercent", "Camera model", "Comments"] {
+            let g = |i: &FileInspection| i.fields.iter().find(|f| f.key == k).map(|f| f.value.clone()).unwrap_or_default();
+            assert_eq!(g(&before), g(&after), "{k} must survive location removal");
+        }
+        assert_eq!(after.fields.iter().find(|f| f.key == "Tags").unwrap().value, "x;y");
+    }
+
+    #[test]
+    fn batch_merges_tags_and_skips_empty() {
+        let mut p = std::env::temp_dir();
+        p.push(format!("metra_batch_test_{}.jpg", std::process::id()));
+        write_sample_jpeg(&p).unwrap();
+        let e = |k: &str, v: &str| (k.to_string(), v.to_string());
+        write::batch_apply_one(&p, &[e("Tags", "a;b"), e("Authors", "Ann")]).unwrap();
+        write::batch_apply_one(&p, &[e("Tags", "b; c"), e("Authors", ""), e("Copyright", "(c) me")]).unwrap();
+        assert!(write::batch_apply_one(&p, &[e("Authors", " ")]).is_err());
+        let i = inspect_file(&p.to_string_lossy()).unwrap();
+        let _ = fs::remove_file(&p);
+        let g = |k: &str| i.fields.iter().find(|f| f.key == k).unwrap().value.clone();
+        assert_eq!(g("Tags"), "a;b;c");
+        assert_eq!(g("Authors"), "Ann"); // blank field never erases
+        assert_eq!(g("Copyright"), "(c) me");
     }
 }

@@ -50,6 +50,19 @@ jobs:
           cp -r branding/android/. "$RES/"
           ls "$RES"/mipmap-anydpi-v26 "$RES"/drawable | head -20
 
+      # Unit tests run on the host. They need the Linux WebKit headers because the crate links Tauri.
+      - name: Install host build dependencies for cargo test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev libssl-dev pkg-config
+
+      - name: cargo test
+        run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+
+      # "Open with / Share to Metra" (VIEW/SEND filters), Kotlin bridge for incoming URIs, share and Downloads saving.
+      - name: Patch Android manifest and Kotlin
+        run: python3 scripts/patch_android.py src-tauri/gen/android
+
       # arm64 only + release profile (LTO, size-optimised, stripped) = small APK.
       - name: Build release APK
         run: npx tauri android build --apk --target aarch64 --ci
@@ -77,6 +90,19 @@ jobs:
             --ks-key-alias "$ALIAS" --out Metra.apk "$RUNNER_TEMP/aligned.apk"
           "$BT/apksigner" verify Metra.apk
           ls -lh Metra.apk
+
+      # Budget: target <= 12 MB, hard cap 15 MB. The size is printed on every build.
+      - name: APK size
+        run: |
+          BYTES=$(stat -c%s Metra.apk)
+          MB=$(awk -v b="$BYTES" 'BEGIN{printf "%.2f", b/1048576}')
+          echo "Metra.apk: $BYTES bytes ($MB MB)"
+          {
+            echo "### APK size"
+            echo "**$MB MB** (target <= 12 MB, hard cap 15 MB)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BYTES" -gt $((15*1024*1024)) ]; then echo "::error::APK is $MB MB, over the 15 MB hard cap"; exit 1; fi
+          if [ "$BYTES" -gt $((12*1024*1024)) ]; then echo "::warning::APK is $MB MB, over the 12 MB target"; fi
 
       - uses: actions/upload-artifact@v4
         with:
