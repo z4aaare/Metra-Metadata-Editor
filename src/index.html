@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.4.0" />
+  <meta name="app-version" content="0.4.1" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -68,6 +68,7 @@
           </div>
         </div>
         <button class="btn small danger block" id="btn-strip-gps" data-i="gps.remove">Remove location</button>
+        <div class="banner inline" id="gps-banner" hidden><span data-i="banner.gps">Location will be removed when you save.</span><button class="btn small" id="btn-gps-undo" data-i="undo">Undo</button></div>
       </div>
       <div class="card bar">
         <div><h3 id="fmt-label" data-i="bar.details">Details</h3><p class="mono" id="fmt-sub"></p></div>
@@ -81,6 +82,26 @@
       <div id="groups"></div>
       <button class="btn small ghost" id="btn-add-field" hidden data-i="details.add">+ Add text field</button>
       <p class="note" id="notes"></p>
+    </section>
+
+    <!-- Batch -->
+    <section id="p-batch" class="panel" hidden>
+      <div class="card">
+        <h3 data-i="batch.title">Batch edit</h3>
+        <p class="note" data-i="batch.note"></p>
+        <div class="row-head" style="margin-top:10px"><button class="btn small primary" id="batch-pick" data-i="batch.choose">Choose files</button><span class="note" id="batch-count"></span></div>
+        <div class="bchips" id="batch-chips" hidden></div>
+      </div>
+      <div class="card" id="batch-fields">
+        <label class="field first"><span data-i="f.Authors">Authors</span><input class="in bf" data-k="Authors" /></label>
+        <label class="field"><span data-i="f.Copyright">Copyright</span><input class="in bf" data-k="Copyright" /></label>
+        <label class="field"><span><i data-i="f.Tags">Tags</i> <em data-i="batch.hint.tags"></em></span><input class="in bf" data-k="Tags" placeholder="a; b; c" /></label>
+        <label class="field"><span data-i="f.Title">Title</span><input class="in bf" data-k="Title" /></label>
+        <label class="field"><span data-i="f.Comments">Comments</span><input class="in bf" data-k="Comments" /></label>
+      </div>
+      <label class="switch card" id="batch-over-row" hidden><input type="checkbox" id="batch-over" /><span class="track"></span><span><i data-i="batch.overwrite">Overwrite the originals</i> <small class="note" data-i="batch.overwritenote"></small></span></label>
+      <button class="btn primary block" id="batch-run" data-i="batch.apply" disabled>Apply &amp; save copies</button>
+      <div class="log mono" id="batch-log" hidden></div>
     </section>
 
     <!-- Info -->
@@ -101,6 +122,7 @@
 
   <nav class="dock glass" id="dock" data-i-aria="tab.sections" aria-label="Sections">
     <button data-tab="details" class="on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg><span data-i="tab.details">Details</span></button>
+    <button data-tab="batch"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg><span data-i="tab.batch">Batch</span></button>
     <button data-tab="info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span data-i="tab.info">Info</span></button>
   </nav>
 
@@ -143,7 +165,6 @@
     <h3 data-i="set.language">Language</h3>
     <div class="seg wide" id="lang-seg"><button data-l="auto" data-i="set.auto">Auto</button><button data-l="en">English</button><button data-l="id">Indonesia</button></div>
     <p class="note" data-i="set.langnote">Auto follows your phone's language.</p>
-    <button class="btn block" id="btn-batch-set" data-i="set.batch">Batch edit…</button>
     <h3 data-i="set.samples">Samples</h3>
     <div class="chips left"><button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin" data-i="sample.bin">Binary</button></div>
     <h3 data-i="set.activity">Activity</h3>
@@ -151,35 +172,11 @@
     <p class="note" id="footer-note"></p>
   </div>
 
-  <div class="sheet glass" id="sheet-loc" role="dialog" aria-label="Location removed">
-    <i class="grab"></i><h2 data-i="loc.title">Location removed</h2>
-    <p class="note" data-i="loc.sub"></p>
-    <button class="btn primary block" id="loc-share" data-i="loc.share" hidden>Share</button>
-    <button class="btn block" id="loc-copy" data-i="loc.copy">Save a copy</button>
-    <button class="btn ghost block" id="loc-done" data-i="loc.done" style="align-self:stretch">Not now</button>
-  </div>
-
   <div class="sheet glass" id="sheet-resume" role="dialog" aria-label="Resume">
     <i class="grab"></i><h2 data-i="resume.title">Resume your edit?</h2>
     <p class="note" id="resume-sub"></p>
     <button class="btn primary block" id="resume-yes" data-i="resume.yes">Resume</button>
     <button class="btn danger block" id="resume-no" data-i="resume.no">Discard</button>
-  </div>
-
-  <div class="sheet glass" id="sheet-batch" role="dialog" aria-label="Batch edit">
-    <i class="grab"></i><h2 data-i="batch.title">Batch edit</h2>
-    <p class="note" data-i="batch.note"></p>
-    <div class="row-head"><button class="btn small primary" id="batch-pick" data-i="batch.choose">Choose files</button><span class="note" id="batch-count"></span></div>
-    <div id="batch-fields">
-      <label class="field"><span data-i="f.Authors">Authors</span><input class="in bf" data-k="Authors" /></label>
-      <label class="field"><span data-i="f.Copyright">Copyright</span><input class="in bf" data-k="Copyright" /></label>
-      <label class="field"><span><i data-i="f.Tags">Tags</i> <em data-i="batch.hint.tags"></em></span><input class="in bf" data-k="Tags" placeholder="a; b; c" /></label>
-      <label class="field"><span data-i="f.Title">Title</span><input class="in bf" data-k="Title" /></label>
-      <label class="field"><span data-i="f.Comments">Comments</span><input class="in bf" data-k="Comments" /></label>
-    </div>
-    <label class="switch" id="batch-over-row" hidden><input type="checkbox" id="batch-over" /><span class="track"></span><span><i data-i="batch.overwrite">Overwrite the originals</i> <small class="note" data-i="batch.overwritenote"></small></span></label>
-    <button class="btn primary block" id="batch-run" data-i="batch.apply" disabled>Apply &amp; save copies</button>
-    <div class="log mono" id="batch-log" hidden></div>
   </div>
 
   <div class="lightbox" id="lightbox">

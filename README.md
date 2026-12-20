@@ -13,7 +13,7 @@ Edit EXIF, XMP, ID3 tags and album covers on your phone. No account, no cloud, n
 ![Android](https://img.shields.io/badge/Android-arm64-3ddc84)
 ![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen)
 ![Vibe coded](https://img.shields.io/badge/vibe%20coded-with%20AI-ff69b4)
-![Projek gabut](https://img.shields.io/badge/projek-gabut-orange)
+![Personal project](https://img.shields.io/badge/personal-project-orange)
 
 <img src="docs/screens/mp3-light.png" width="230" alt="MP3 editor, light" />
 <img src="docs/screens/photo-light.png" width="230" alt="Photo editor with stars and choices" />
@@ -23,7 +23,7 @@ Edit EXIF, XMP, ID3 tags and album covers on your phone. No account, no cloud, n
 
 ## The honest part
 
-- **This is a personal side project**, built out of a practical need: I wanted to see and edit a photo's or song's metadata straight from my phone, without a laptop or a pile of ad-filled apps. I work on it in my spare time. It is a **"projek gabut"** (a for-fun, boredom-driven side project), so it moves when I feel like it.
+- **This is a personal side project**, built out of a practical need: I wanted to see and edit a photo's or song's metadata straight from my phone, without a laptop or a pile of ad-filled apps. I work on it in my spare time. It is a **personal project**, so it moves when I have time for it.
 - **It is open source** under the MIT license. Read it, fork it, break it, fix it, PRs are welcome.
 - **It was built with vibe coding.** Almost all of the code was written with AI help, mainly **Claude, Gemini and GitHub Copilot**, while I described what I wanted and tested the result. It has unit tests for the Rust side, but it has not been through a professional audit.
 - **No warranty.** Metra changes files. It always works on a copy and saves a copy by default, but keep backups of anything precious.
@@ -123,7 +123,7 @@ DESIGN.md    Design tokens, UX review and a 5-task usability script
 
 ## Contributing
 
-Gabut projects are best when they are shared. Open an issue, send a PR, or just fork it. No CLA, no ceremony.
+Personal projects are best when they are shared. Open an issue, send a PR, or just fork it. No CLA, no ceremony.
 
 ## License
 
@@ -133,4 +133,4 @@ Gabut projects are best when they are shared. Open an issue, send a PR, or just 
 
 ## 🇮🇩 Singkatnya
 
-Metra adalah editor metadata untuk Android: ubah EXIF/XMP foto (JPEG, PNG, WebP, TIFF/RAW: penulis, hak cipta, tag, tanggal, kamera, GPS) dan tag MP3 (judul, artis, album, **cover album**, lirik, dan lainnya) langsung dari HP. Dibuat karena butuh: ingin lihat dan ubah metadata tanpa harus buka laptop. Ini **projek gabut** yang dikerjakan di waktu luang, **open source** (MIT), dan **dibuat dengan vibe coding** bersama AI (Claude, Gemini, dan GitHub Copilot). Ada tombol **Hapus lokasi** satu ketukan, **edit massal**, **lanjutkan editan** setelah aplikasi tertutup, dan antarmuka **Bahasa Indonesia**. Perubahan selalu dikerjakan di salinan dulu, tapi tetap simpan cadangan file pentingmu. PR dan fork sangat boleh.
+Metra adalah editor metadata untuk Android: ubah EXIF/XMP foto (JPEG, PNG, WebP, TIFF/RAW: penulis, hak cipta, tag, tanggal, kamera, GPS) dan tag MP3 (judul, artis, album, **cover album**, lirik, dan lainnya) langsung dari HP. Dibuat karena butuh: ingin lihat dan ubah metadata tanpa harus buka laptop. Ini **proyek pribadi** yang dikerjakan di waktu luang, **open source** (MIT), dan **dibuat dengan vibe coding** bersama AI (Claude, Gemini, dan GitHub Copilot). Ada tombol **Hapus lokasi** satu ketukan, **edit massal**, **lanjutkan editan** setelah aplikasi tertutup, dan antarmuka **Bahasa Indonesia**. Perubahan selalu dikerjakan di salinan dulu, tapi tetap simpan cadangan file pentingmu. PR dan fork sangat boleh.

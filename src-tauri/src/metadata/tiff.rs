@@ -88,6 +88,90 @@ pub fn read_tiff_metadata(path: &Path) -> Result<(Vec<MetadataField>, Option<Gps
     Ok(super::image_meta::exif_xmp_fields(Some(&block), None))
 }
 
+/// Largest preview we are willing to hand to the UI.
+const MAX_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
+
+/// True for a JPEG a browser can show (baseline / extended / progressive). Lossless JPEG (SOF3), which DNG and some
+/// RAW formats use for the *raw sensor data*, is rejected, as is anything that does not start with SOI.
+fn is_displayable_jpeg(b: &[u8]) -> bool {
+    if b.len() < 4 || b[0] != 0xFF || b[1] != 0xD8 { return false; }
+    let mut i = 2usize;
+    while i + 4 <= b.len() {
+        if b[i] != 0xFF { return false; }
+        while i < b.len() && b[i] == 0xFF { i += 1; } // fill bytes
+        if i >= b.len() { return false; }
+        let m = b[i];
+        i += 1;
+        match m {
+            0xC0..=0xC2 => return true,
+            0xD8 | 0x01 | 0xD0..=0xD7 => continue,
+            // lossless / arithmetic / hierarchical frame types: not displayable
+            0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return false,
+            0xD9 | 0xDA => return false, // EOI / SOS before any frame header
+            _ => {}
+        }
+        if i + 2 > b.len() { return false; }
+        let seg = u16::from_be_bytes([b[i], b[i + 1]]) as usize;
+        if seg < 2 { return false; }
+        i += seg;
+    }
+    false
+}
+
+/// Single SHORT/LONG value of an entry (None for arrays or other types).
+fn val1(e: &[u8; 12], le: bool) -> Option<u32> {
+    if r32(&e[4..8], le) != 1 { return None; }
+    match r16(&e[2..4], le) { 3 => Some(r16(&e[8..10], le) as u32), 4 => Some(r32(&e[8..12], le)), _ => None }
+}
+
+/// Collects `(offset, length)` JPEG candidates of one IFD and queues its SubIFDs and next IFD.
+fn collect_previews(rd: &mut Rd, ifd: &RawIfd, le: bool, depth: u8, queue: &mut Vec<(u32, u8)>, out: &mut Vec<(u64, u64)>) {
+    let find = |tag: u16| ifd.entries.iter().find(|e| tag_of(e, le) == tag);
+    // JPEGInterchangeFormat / ...Length (thumbnails, IFD1 previews)
+    if let (Some(o), Some(l)) = (find(0x0201).and_then(|e| val1(e, le)), find(0x0202).and_then(|e| val1(e, le))) { out.push((o as u64, l as u64)); }
+    // Single-strip JPEG (previews in IFD0 / SubIFDs of DNG, NEF, ARW, CR2 ...)
+    if let (Some(o), Some(l)) = (find(0x0111).and_then(|e| val1(e, le)), find(0x0117).and_then(|e| val1(e, le))) { out.push((o as u64, l as u64)); }
+    // Panasonic RW2 "JpgFromRaw": UNDEFINED bytes, the value offset points at the JPEG
+    if let Some(e) = find(0x002E) { if r16(&e[2..4], le) == 7 { out.push((r32(&e[8..12], le) as u64, r32(&e[4..8], le) as u64)); } }
+    if depth < 3 {
+        if let Some(e) = find(0x014A) {
+            if let Some(d) = decode(rd, e, le, 256) {
+                if r16(&e[2..4], le) == 4 { for c in d.data.chunks_exact(4).take(32) { queue.push((r32(c, le), depth + 1)); } }
+            }
+        }
+    }
+}
+
+/// Largest embedded JPEG preview of a TIFF / DNG / RAW file, or `None` when it has none.
+/// Looks at IFD0, its chain (IFD1 thumbnails) and SubIFDs for `JPEGInterchangeFormat`, single JPEG strips and
+/// RW2 `JpgFromRaw`; every candidate must be a real, complete, displayable JPEG (SOI ... EOI).
+pub fn read_embedded_preview(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    let mut rd = Rd::open(path)?;
+    let (le, ifd0) = header(&mut rd)?;
+    let mut queue: Vec<(u32, u8)> = vec![(ifd0, 0)];
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut cands: Vec<(u64, u64)> = Vec::new();
+    while let Some((off, depth)) = queue.pop() {
+        if seen.len() >= 32 || off < 8 || !seen.insert(off) { continue; }
+        let Some(ifd) = read_ifd(&mut rd, off, le) else { continue };
+        collect_previews(&mut rd, &ifd, le, depth, &mut queue, &mut cands);
+        if ifd.next != 0 { queue.push((ifd.next, depth)); }
+    }
+    cands.retain(|&(o, l)| l >= 4 && l <= MAX_PREVIEW_BYTES && o.checked_add(l).map_or(false, |end| end <= rd.len));
+    cands.sort_by(|a, b| b.1.cmp(&a.1));
+    cands.dedup();
+    for (o, l) in cands {
+        let Some(mut buf) = rd.at(o, l as usize) else { continue };
+        if !is_displayable_jpeg(&buf) { continue; }
+        // must contain the end-of-image marker (allow zero padding after it)
+        let tail = buf.len().saturating_sub(4096);
+        let Some(p) = buf[tail..].windows(2).rposition(|w| w == [0xFF, 0xD9]) else { continue };
+        buf.truncate(tail + p + 2);
+        return Ok(Some(buf));
+    }
+    Ok(None)
+}
+
 fn new_entry(le: bool, e: &E, buf: &mut Vec<u8>, base: u64) -> [u8; 12] {
     let mut r = [0u8; 12];
     r[0..2].copy_from_slice(&w16(le, e.tag));

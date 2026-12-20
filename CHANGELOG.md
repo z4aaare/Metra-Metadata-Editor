@@ -2,6 +2,27 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.4.1] - 2026-12-20
+
+### Added
+- **Batch tab** in the bottom dock (Details · Batch · Info): selected files show as horizontally scrollable chips (removable), with the shared fields and the Apply action. The home screen keeps its "Edit several files" button; Settings no longer has a Batch entry.
+- **RAW preview**: the largest embedded JPEG of a TIFF / DNG / RAW file (IFD1 thumbnail tags, single JPEG strips in IFD0 and SubIFDs, RW2 `JpgFromRaw`) is shown through the new `cmd_read_preview`. Lossless-JPEG sensor data is never mistaken for a preview; with no preview the card stays hidden.
+- Categories are listed in a fixed order: Description, Origin, Camera, Image, Advanced photo, GPS, Song, More, Legacy ID3v1, PDF Document, then any others.
+- Credit to @z4aaare next to the version in Settings.
+
+### Changed
+- **Remove location** is now queued like Remove all: a banner with Undo, counted in the floating Save pill, kept in the crash-safe session, and only applied when you Save. The immediate popup is gone.
+
+### Fixed
+- Batch exports of files without an extension now get the right one (`photo` becomes `photo_edited.jpg`), and the MIME type is passed to Downloads.
+- Slippery scroll and overshoot in sheets and choice lists (`modal-open` on `html` and `body`, `overscroll-behavior: contain`).
+- Offline map showed a blank frame with a pin: Android now reports real connectivity (`isOnline()` plus a network callback), so the map hides while offline and loads again by itself. Needs the `ACCESS_NETWORK_STATE` permission, added by the CI patch.
+- **Open in Maps** is flush right in the Location card.
+
+### Docs
+- README wording: "personal project" (Indonesian: "proyek pribadi").
+- `versionCode` 4001. `identifier` (`dev.metra.editor`) and the signing flow are unchanged.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

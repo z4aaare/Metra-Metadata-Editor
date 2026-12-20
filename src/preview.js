@@ -78,6 +78,7 @@ const cmds = {
     if (cover) f.cover = images.get(cover); else if (removeCover) f.cover = null;
     return inspectOf(f);
   },
+  async cmd_read_preview() { return new ArrayBuffer(0); }, // mock files have no embedded RAW preview
   async cmd_read_cover({ path }) { const c = files.get(path).cover; return c ? c.slice(0) : new ArrayBuffer(0); },
   async cmd_read_source({ source }) { return images.get(source).slice(0); },
   async cmd_strip_mp3_tags({ path }) { files.get(path).id3 = {}; return inspectOf(files.get(path)); },

@@ -6,6 +6,7 @@ Adds, idempotently:
   * MetraBridge.kt   - copies the incoming URI into the app cache while the grant is valid, saves/shares files
   * MetraFileProvider.kt + res/xml/metra_share_paths.xml - lets the share sheet read working copies
   * MainActivity.kt  - hands intents to the bridge and exposes it to the WebView as window.MetraAndroid
+  * ACCESS_NETWORK_STATE permission + a connectivity callback, so the Location map can tell real internet from none
 
 Usage: patch_android.py <gen/android dir> [wry-sources-glob-root]
 It never fails the build: if the project does not look as expected it prints a ::warning:: and leaves it alone.
@@ -78,6 +79,14 @@ if MARK not in mf:
     open(manifest_path, "w", encoding="utf-8").write(mf)
     print("patched AndroidManifest.xml")
 
+mf = open(manifest_path, encoding="utf-8").read()
+if "ACCESS_NETWORK_STATE" not in mf:
+    i = mf.find("<application")
+    if i >= 0:
+        mf = mf[:i] + '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    ' + mf[i:]
+        open(manifest_path, "w", encoding="utf-8").write(mf)
+        print("added ACCESS_NETWORK_STATE")
+
 xml_dir = os.path.join(root, "app/src/main/res/xml")
 os.makedirs(xml_dir, exist_ok=True)
 with open(os.path.join(xml_dir, "metra_share_paths.xml"), "w", encoding="utf-8") as f:
@@ -88,13 +97,18 @@ BRIDGE = r'''package __PKG__
 import android.app.Activity
 import android.content.ClipData
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -106,6 +120,52 @@ import java.net.URLConnection
 class MetraBridge(private val activity: Activity) {
     @Volatile private var state = "none" // none | pending | ready
     @Volatile private var ready: String? = null
+    @Volatile private var web: WebView? = null
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private val netPing = Runnable { web?.evaluateJavascript("window.__metraNet&&window.__metraNet()", null) }
+
+    /** Real internet check. WebView's navigator.onLine stays true on Wi-Fi/mobile without connectivity. */
+    @JavascriptInterface
+    fun isOnline(): Boolean {
+        try {
+            val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (e: Exception) {
+            return true // permission missing or API failure: let the page fall back to navigator.onLine
+        }
+    }
+
+    /** Tells the page (window.__metraNet) whenever connectivity changes so the map hides or loads at once. */
+    fun attach(webView: WebView) {
+        web = webView
+        try {
+            val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = notifyNet()
+                override fun onLost(network: Network) = notifyNet()
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = notifyNet()
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (e: Exception) { }
+    }
+
+    fun detach() {
+        try {
+            val cb = netCallback ?: return
+            (activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.unregisterNetworkCallback(cb)
+        } catch (e: Exception) { }
+        netCallback = null
+    }
+
+    private fun notifyNet() {
+        val w = web ?: return
+        w.removeCallbacks(netPing)
+        w.postDelayed(netPing, 400) // coalesce bursts of capability updates
+    }
 
     /** Open with / Share to Metra: copy the incoming stream into the cache while the URI grant is still valid. */
     fun handle(intent: Intent?) {
@@ -270,13 +330,19 @@ class MainActivity : TauriActivity() {{
 
     override fun onWebViewCreate(webView: WebView) {{
         webView.addJavascriptInterface(metra, "MetraAndroid")
+        metra.attach(webView)
+    }}
+
+    override fun onDestroy() {{
+        metra.detach()
+        super.onDestroy()
     }}
 }}
 '''
 for name, body in (("MetraBridge.kt", BRIDGE), ("MetraFileProvider.kt", PROVIDER)):
     with open(os.path.join(kt_dir, name), "w", encoding="utf-8") as f:
         f.write(body.replace("__PKG__", pkg))
-if "MetraBridge" not in main_src:
+if "metra.attach" not in main_src:
     open(main_path, "w", encoding="utf-8").write(MAIN)
     print("patched MainActivity.kt")
 print(f"Metra Android patch done for package {pkg}")

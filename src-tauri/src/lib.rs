@@ -298,6 +298,17 @@ fn cmd_read_cover(app: AppHandle, path: String) -> Result<Response, String> {
     Ok(Response::new(audio_meta::read_cover(&path)?.unwrap_or_default()))
 }
 
+/// Largest embedded JPEG preview of a TIFF / DNG / RAW working copy (empty response when there is none).
+#[tauri::command]
+fn cmd_read_preview(app: AppHandle, path: String) -> Result<Response, String> {
+    let path = ensure_in_work_dir(&app, &path)?;
+    let preview = match write::detect_format(&path) {
+        Ok(f) if write::is_tiff_family(&f) => metadata::tiff::read_embedded_preview(&path).ok().flatten(),
+        _ => None,
+    };
+    Ok(Response::new(preview.unwrap_or_default()))
+}
+
 /// Reads a picked file (path or content URI) for in-memory use, e.g. a new cover image.
 #[tauri::command]
 fn cmd_read_source(app: AppHandle, source: String, max_bytes: u64) -> Result<Response, String> {
@@ -501,6 +512,7 @@ pub fn run() {
             cmd_field_options,
             cmd_save_mp3_tags,
             cmd_read_cover,
+            cmd_read_preview,
             cmd_read_source,
             cmd_strip_mp3_tags,
             cmd_create_sample_file,

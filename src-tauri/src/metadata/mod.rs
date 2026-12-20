@@ -14,6 +14,8 @@ pub mod xmp;
 mod tests;
 #[cfg(test)]
 mod tests_040;
+#[cfg(test)]
+mod tests_041;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

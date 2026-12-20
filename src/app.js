@@ -29,7 +29,7 @@ let backend = native;
 
 const S = {
   source: null, name: "", path: null, info: null, tab: "details", incoming: false,
-  clear: false, orig: {}, full: null, scroll: {},
+  clear: false, stripGps: false, orig: {}, full: null, scroll: {},
   cover: { source: null, remove: false, has: false, url: null },
 };
 const EXT = { "JPEG Image": "jpg", "PNG Image": "png", "MP3 Audio": "mp3", "PDF Document": "pdf", "GIF Image": "gif", "WebP Image": "webp", "TIFF / RAW Image": "tif", "HEIC Image": "heic", "AVIF Image": "avif", "JPEG XL Image": "jxl" };
@@ -62,18 +62,22 @@ async function busy(fn) {
 
 /* ---------- overlays (sheets / lightbox) with Android back-button support ---------- */
 let overlay = null;
+function setModalOpen(on) {
+  document.documentElement.classList.toggle("modal-open", on);
+  document.body.classList.toggle("modal-open", on);
+}
 function hideNow() {
   if (!overlay) return;
   $(overlay).classList.remove("show");
   $("scrim").classList.remove("show");
-  document.body.classList.remove("modal-open");
+  setModalOpen(false);
   overlay = null;
 }
 function showOverlay(id) {
   if (overlay) { hideNow(); history.replaceState({ o: id }, ""); } else history.pushState({ o: id }, "");
   overlay = id;
   $(id).classList.add("show");
-  document.body.classList.add("modal-open");
+  setModalOpen(true);
   if (id !== "lightbox") $("scrim").classList.add("show");
 }
 function closeOverlay() { if (overlay) history.back(); }
@@ -115,11 +119,11 @@ const changedEls = () => $$("#groups .f.changed");
 function dirtyCount() {
   if (!S.info) return 0;
   const c = S.cover;
-  return changedEls().length + (S.clear ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0);
+  return changedEls().length + (S.clear ? 1 : 0) + (S.stripGps ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0);
 }
 function updateDirty() {
   const n = dirtyCount();
-  $("fab").hidden = n === 0;
+  $("fab").hidden = n === 0 || S.tab === "batch";
   $("fab").textContent = `${t("app.save")} · ${n}`;
   saveSession();
 }
@@ -129,7 +133,7 @@ let sessTimer;
 function snapshot() {
   if (!S.info || !S.path) return null;
   return {
-    v: 1, source: S.source, name: S.name, path: S.path, incoming: S.incoming, clear: S.clear, tab: S.tab, at: Date.now(),
+    v: 1, source: S.source, name: S.name, path: S.path, incoming: S.incoming, clear: S.clear, stripGps: S.stripGps, tab: S.tab === "batch" ? "details" : S.tab, at: Date.now(),
     edits: changedEls().map((el) => [keyOf(el), el.value]).filter(([k]) => k),
     props: propsChanged() ? { m: $("in-mtime").value, a: $("in-atime").value, ro: $("in-ro").checked } : null,
   };
@@ -158,7 +162,7 @@ async function guarded(fn) {
   const n = dirtyCount();
   if (!n) return fn();
   $("discard-sub").textContent = plural("discard.n", n);
-  $("discard-yes").onclick = () => { closeOverlay(); S.clear = false; fn(); };
+  $("discard-yes").onclick = () => { closeOverlay(); S.clear = false; S.stripGps = false; fn(); };
   showOverlay("sheet-discard");
 }
 async function openFlow() {
@@ -173,7 +177,8 @@ async function openSource(src, incoming = false) {
   await busy(async () => {
     const imp = await backend.invoke("cmd_import_file", { source: src });
     S.source = src; S.name = imp.name; S.path = imp.path; S.incoming = incoming;
-    S.clear = false; S.scroll = {};
+    S.clear = false; S.stripGps = false; S.scroll = {};
+    if (S.tab === "batch") S.tab = "details"; // a freshly opened file is shown in Details
     $("groups").textContent = ""; // a new file starts with default open/closed groups
     await refresh(true);
     saveSession(true);
@@ -183,7 +188,7 @@ async function openSource(src, incoming = false) {
 async function refresh(withPreview) {
   const y = window.scrollY;
   S.info = await backend.invoke("cmd_inspect_file", { path: S.path });
-  S.clear = false;
+  S.clear = false; S.stripGps = false;
   render();
   window.scrollTo(0, y);
   loadCover();
@@ -193,8 +198,6 @@ async function refresh(withPreview) {
 /* ---------- rendering ---------- */
 function render() {
   const has = Boolean(S.info);
-  $("empty").hidden = has;
-  $("dock").classList.toggle("off", !has);
   $("btn-save").hidden = !has;
   $("btn-close").hidden = !has;
   $("btn-open").hidden = has;
@@ -217,6 +220,9 @@ function showTab() {
   const tab = S.tab;
   $$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
+  $("p-batch").hidden = tab !== "batch";
+  $("empty").hidden = Boolean(S.info) || tab === "batch";
+  $("dock").classList.toggle("off", !S.info && tab !== "batch");
   updateDirty();
 }
 // Hide the dock and Save pill while the on-screen keyboard is open (viewport shrinks); reset on rotation.
@@ -232,10 +238,16 @@ function mapUrl(g) {
   const { lat, lon } = g;
   return `https://www.openstreetmap.org/export/embed.html?bbox=${lon - 0.008}%2C${lat - 0.005}%2C${lon + 0.008}%2C${lat + 0.005}&layer=mapnik&marker=${lat}%2C${lon}`;
 }
+/* navigator.onLine stays true in an Android WebView without real internet, so ask the native bridge first */
+function isOnline() {
+  const b = AB();
+  try { if (b && typeof b.isOnline === "function") return Boolean(b.isOnline()); } catch { /* fall back below */ }
+  return navigator.onLine !== false;
+}
 function updateMap() {
   const g = S.info && S.info.gps, m = $("map");
   if (!g) return;
-  const online = navigator.onLine !== false;
+  const online = isOnline();
   $("map-off").hidden = online;
   m.hidden = !online;
   if (!online) { m.removeAttribute("src"); delete m.dataset.loaded; return; }
@@ -244,14 +256,25 @@ function updateMap() {
 }
 addEventListener("online", updateMap);
 addEventListener("offline", updateMap);
+window.__metraNet = () => { try { updateMap(); } catch { /* UI not ready yet */ } }; // called by the Android NetworkCallback
+// Safety net on Android: re-check while a map is on screen, in case a connectivity callback is missed.
+setInterval(() => { if (AB() && document.visibilityState === "visible" && S.info && S.info.gps && S.tab === "details") updateMap(); }, 4000);
 
+const CAT_ORDER = ["Description", "Origin", "Camera", "Image", "Advanced photo", "GPS", "Song", "More", "Legacy ID3v1", "PDF Document"];
+function renderGpsState() {
+  const i = S.info;
+  $("btn-strip-gps").hidden = S.stripGps || !(i && i.gps && i.can_strip_gps);
+  $("gps-banner").hidden = !S.stripGps;
+  $("gps").classList.toggle("pending", S.stripGps);
+}
+function setStripGps(v) { S.stripGps = v; renderGpsState(); updateDirty(); }
 function renderDetails() {
   const i = S.info, fmt = fmtName();
   $("fmt-label").textContent = i.metadata_format;
   $("fmt-sub").textContent = i.properties.mime_type;
   $("btn-clear").hidden = !i.can_clear;
   $("btn-sidecar").hidden = !isRawFamily();
-  $("btn-strip-gps").hidden = !(i.gps && i.can_strip_gps);
+  renderGpsState();
   $("clear-banner").hidden = !S.clear;
   $("groups").classList.toggle("cleared", S.clear);
   $("btn-add-field").hidden = fmt !== "PNG Image";
@@ -266,6 +289,9 @@ function renderDetails() {
 
   const by = new Map();
   (i.fields || []).forEach((f) => { if (!by.has(f.category)) by.set(f.category, []); by.get(f.category).push(f); });
+  // fixed category order; anything not listed keeps its original order after these
+  const rank = (c) => { const n = CAT_ORDER.indexOf(c); return n < 0 ? CAT_ORDER.length : n; };
+  const ordered = [...by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   const box = $("groups");
   const wasOpen = new Map($$("#groups details.grp").map((d) => [d.dataset.cat, d.open]));
   box.innerHTML = "";
@@ -274,7 +300,7 @@ function renderDetails() {
     return;
   }
   let first = true;
-  by.forEach((fs, cat) => {
+  ordered.forEach(([cat, fs]) => {
     const d = document.createElement("details");
     d.className = "card grp";
     d.dataset.cat = cat;
@@ -421,22 +447,33 @@ async function scaled(blob) {
   x2.drawImage(c, 0, 0, c2.width, c2.height);
   return [c.toDataURL("image/jpeg", 0.82), c2.toDataURL("image/jpeg", 0.6)];
 }
+let previewTok = 0;
 async function loadPreview() {
+  const tok = ++previewTok;
   if (S.full) URL.revokeObjectURL(S.full);
   S.full = null; $("bg-img").classList.remove("on");
-  const mime = S.info.properties.mime_type;
-  const previewable = /^image\/(jpeg|png|gif|webp)$/.test(mime);
-  $("preview").hidden = !previewable; // reserve the space now: no layout jump when the image arrives
+  const mime = S.info.properties.mime_type, fmt = fmtName();
+  const rawLike = fmt === "TIFF / RAW Image" || fmt.startsWith("RAW (");
+  const previewable = rawLike || /^image\/(jpeg|png|gif|webp)$/.test(mime);
+  // RAW/TIFF stay hidden until an embedded JPEG is actually found; normal images reserve the space (no layout jump)
+  $("preview").hidden = rawLike || !previewable;
   $("preview-img").removeAttribute("src");
   if (!previewable) return;
   try {
-    const buf = await backend.invoke("cmd_read_bytes", { path: S.path, maxBytes: 25e6 });
-    const blob = new Blob([buf], { type: mime });
+    let buf, type = mime;
+    if (rawLike) {
+      buf = await backend.invoke("cmd_read_preview", { path: S.path });
+      if (!buf || !buf.byteLength) return; // no embedded preview: stay hidden
+      type = "image/jpeg";
+    } else buf = await backend.invoke("cmd_read_bytes", { path: S.path, maxBytes: 25e6 });
+    const blob = new Blob([buf], { type });
     const [thumb, tiny] = await scaled(blob);
+    if (tok !== previewTok) return; // another file was opened meanwhile
     S.full = URL.createObjectURL(blob);
     $("preview-img").src = thumb;
+    $("preview").hidden = false;
     $("bg-img").src = tiny; $("bg-img").classList.add("on");
-  } catch { $("preview").hidden = true; /* undecodable image: simply no preview */ }
+  } catch { if (tok === previewTok) $("preview").hidden = true; /* undecodable image: simply no preview */ }
 }
 
 /* lightbox: zoom is always anchored at the pinch midpoint / cursor / tap, relative to the stage centre */
@@ -502,26 +539,9 @@ $("btn-maps").addEventListener("click", () => {
   backend.openUrl(`https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lon}`).catch(() => toast(t("toast.mapsfail"), "err"));
 });
 
-/* ---------- remove location (GPS only) ---------- */
-$("btn-strip-gps").addEventListener("click", async () => {
-  try {
-    await busy(async () => {
-      if (dirtyCount()) await applyEdits(); // keep what the person already typed
-      await backend.invoke("cmd_strip_gps", { path: S.path, makeBackup: false });
-      await refresh(false);
-    });
-    log("Location removed");
-    $("loc-share").hidden = !(AB() && AB().share);
-    showOverlay("sheet-loc");
-  } catch (e) { fail(e); }
-});
-$("loc-share").addEventListener("click", () => {
-  const b = AB();
-  if (!b || !b.share) { toast(t("loc.shareerr"), "err"); return; }
-  try { b.share(S.path, S.info.properties.mime_type || ""); } catch (e) { fail(e); }
-});
-$("loc-copy").addEventListener("click", () => doSave("copy"));
-$("loc-done").addEventListener("click", closeOverlay);
+/* ---------- remove location (GPS only): queued like "Remove all", applied on Save ---------- */
+$("btn-strip-gps").addEventListener("click", () => setStripGps(true));
+$("btn-gps-undo").addEventListener("click", () => setStripGps(false));
 
 /* ---------- XMP sidecar (RAW / TIFF) ---------- */
 $("btn-sidecar").addEventListener("click", async () => {
@@ -614,6 +634,7 @@ async function applyEdits() {
     if (!S.info.writable) throw new Error(t("ro.note"));
     await inv("cmd_save_metadata", { edits: collectEdits(), ...common });
   }
+  if (S.stripGps && !S.clear) await inv("cmd_strip_gps", { makeBackup: false }); // queued "Remove location"
   if (propsChanged()) await inv("cmd_update_properties", { modifiedIso: localToIso($("in-mtime").value), accessedIso: localToIso($("in-atime").value), readonly: $("in-ro").checked, saveMode: "replace" });
 }
 async function doSave(mode) {
@@ -701,43 +722,54 @@ $("preset-save").addEventListener("click", () => {
   $("preset-name").value = ""; renderPresets(); toast(t("presets.saved"));
 });
 
-/* ---------- batch edit ---------- */
+/* ---------- batch edit (middle tab of the dock) ---------- */
 const B = { files: [] };
-const baseName = (p) => decodeURIComponent(String(p).split(/[\\/]/).pop().split("%2F").pop());
+const baseName = (p) => { const raw = String(p).split(/[\\/]/).pop().split("%2F").pop(); try { return decodeURIComponent(raw); } catch { return raw; } };
+const MIME = { "JPEG Image": "image/jpeg", "PNG Image": "image/png", "MP3 Audio": "audio/mpeg", "PDF Document": "application/pdf", "GIF Image": "image/gif", "WebP Image": "image/webp", "TIFF / RAW Image": "image/tiff", "HEIC Image": "image/heic", "AVIF Image": "image/avif", "JPEG XL Image": "image/jxl" };
+const mimeFor = (format) => MIME[format] || ""; // "" lets the Android bridge guess from the file name
 function updateBatchUi() {
   $("batch-count").textContent = B.files.length ? plural("batch.count", B.files.length) : "";
+  $("batch-chips").hidden = !B.files.length;
+  $("batch-chips").innerHTML = B.files.map((f, i) => `<span class="bchip"><b>${esc(baseName(f))}</b><button type="button" data-rm="${i}" aria-label="${esc(t("batch.remove"))}">×</button></span>`).join("");
   $("batch-run").disabled = !B.files.length;
   $("batch-run").textContent = $("batch-over").checked ? t("batch.applyover") : t("batch.apply");
 }
-async function openBatch() {
-  guarded(async () => {
-    resetFile(); // batch import replaces the working folder
-    B.files = [];
-    $$(".bf").forEach((i) => (i.value = ""));
-    $("batch-log").hidden = true;
-    $("batch-over").checked = false;
-    $("batch-over-row").hidden = isAndroid;
-    updateBatchUi();
-    await sleep(150); // let a closing sheet finish its history step first
-    showOverlay("sheet-batch");
-  });
-}
-$("btn-batch-big").addEventListener("click", openBatch);
-$("btn-batch-set").addEventListener("click", openBatch);
+$("btn-batch-big").addEventListener("click", () => setTab("batch"));
+$("batch-over-row").hidden = isAndroid;
 $("batch-over").addEventListener("change", updateBatchUi);
+$("batch-chips").addEventListener("click", (e) => {
+  const x = e.target.closest("[data-rm]");
+  if (!x) return;
+  B.files.splice(Number(x.dataset.rm), 1);
+  updateBatchUi();
+});
 $("batch-pick").addEventListener("click", async () => {
   try {
     const r = await backend.pickMany();
     if (!r || (Array.isArray(r) && !r.length)) return;
-    B.files = Array.isArray(r) ? r : [r];
+    const add = Array.isArray(r) ? r : [r];
+    B.files = [...new Set([...B.files, ...add])].slice(0, 500);
     updateBatchUi();
   } catch (e) { fail(e); }
 });
-const outName = (name) => (/\.[^.]+$/.test(name) ? name.replace(/(\.[^.]+)$/, "_edited$1") : `${name}_edited`);
+// Adds the extension when the source name has none (same rule as suggestName), then appends _edited.
+function outName(name, format) {
+  let n = name || "file";
+  const ext = EXT[format];
+  if (!/\.[A-Za-z0-9]{1,5}$/.test(n) && ext) n += `.${ext}`;
+  return /\.[^.]+$/.test(n) ? n.replace(/(\.[^.]+)$/, "_edited$1") : `${n}_edited`;
+}
 const joinPath = (d, n) => `${d}${/\\/.test(d) ? "\\" : "/"}${n}`;
-$("batch-run").addEventListener("click", async () => {
+$("batch-run").addEventListener("click", () => {
   const edits = $$(".bf").map((i) => [i.dataset.k, i.value.trim()]).filter(([, v]) => v);
   if (!edits.length) return toast(t("batch.nothing"), "err");
+  // Importing the batch replaces the working folder, so an open file (and its unsaved edits) has to go first.
+  guarded(async () => {
+    if (S.info) { resetFile(); S.tab = "batch"; showTab(); }
+    await runBatch(edits);
+  });
+});
+async function runBatch(edits) {
   const over = $("batch-over").checked && !isAndroid;
   try {
     let dir = null;
@@ -752,14 +784,14 @@ $("batch-run").addEventListener("click", async () => {
       const shareLater = [];
       const label = $("busy").querySelector("span");
       for (let i = 0; i < good.length; i++) {
-        const g = good[i], target = outName(g.name);
+        const g = good[i], target = outName(g.name, g.format);
         label.textContent = t("batch.running", { i: i + 1, n: good.length });
         try {
           if (over) {
             if (String(g.source).startsWith("content://")) throw new Error(t("save.readonlyuri"));
             await backend.invoke("cmd_export_file", { workPath: g.path, dest: g.source, makeBackup: backupOn() });
           } else if (AB() && AB().saveToDownloads) {
-            if (!AB().saveToDownloads(g.path, target, "")) {
+            if (!AB().saveToDownloads(g.path, target, mimeFor(g.format))) {
               if (!AB().shareMany) throw new Error(t("batch.failed"));
               shareLater.push(g.path); // Android < 10: hand the edited copy to the share sheet instead
             }
@@ -778,7 +810,7 @@ $("batch-run").addEventListener("click", async () => {
     toast(`${t("batch.done", { ok: okCount, n: total })}${okCount && !over && AB() ? " · " + t("batch.saved") : ""}`, okCount === total ? "" : "err");
     log(`Batch: ${okCount}/${total}`);
   } catch (e) { fail(e); }
-});
+}
 
 /* ---------- Open with / Share to Metra (Android intents) ---------- */
 let incomingBusy = false;
@@ -809,7 +841,8 @@ function restoreEdits(sess) {
     $("in-mtime").value = sess.props.m; $("in-atime").value = sess.props.a; $("in-ro").checked = sess.props.ro;
   }
   if (sess.clear) setClear(true);
-  if (sess.tab) setTab(sess.tab);
+  if (sess.stripGps) setStripGps(true);
+  if (sess.tab && sess.tab !== "batch") setTab(sess.tab);
   updateDirty();
 }
 async function offerResume() {
@@ -817,7 +850,7 @@ async function offerResume() {
   let sess;
   try { const j = await backend.invoke("cmd_session_load"); if (!j) return; sess = JSON.parse(j); } catch { return; }
   if (!sess || !sess.path) return;
-  const unsaved = (sess.edits && sess.edits.length) || sess.clear || sess.props;
+  const unsaved = (sess.edits && sess.edits.length) || sess.clear || sess.stripGps || sess.props;
   $("resume-sub").textContent = t("resume.sub", { name: sess.name }) + (unsaved ? ` ${t("resume.unsaved")}` : "");
   $("resume-yes").onclick = async () => {
     closeOverlay();
@@ -846,7 +879,7 @@ $$("[data-sample]").forEach((b) => b.addEventListener("click", () => {
 }));
 function resetFile() {
   if (S.full) URL.revokeObjectURL(S.full);
-  Object.assign(S, { source: null, name: "", path: null, info: null, full: null, clear: false, scroll: {}, tab: "details", incoming: false });
+  Object.assign(S, { source: null, name: "", path: null, info: null, full: null, clear: false, stripGps: false, scroll: {}, tab: "details", incoming: false });
   clearCover();
   $("preview").hidden = true; $("bg-img").classList.remove("on");
   $("map").removeAttribute("src"); delete $("map").dataset.loaded;
