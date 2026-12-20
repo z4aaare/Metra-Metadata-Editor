@@ -4,6 +4,7 @@ pub mod fs_attrs;
 pub mod image_meta;
 pub mod isobmff;
 pub mod png;
+pub mod raw_preview;
 pub mod registry;
 pub mod tiff;
 pub mod webp;
@@ -16,6 +17,8 @@ mod tests;
 mod tests_040;
 #[cfg(test)]
 mod tests_041;
+#[cfg(test)]
+mod tests_042;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

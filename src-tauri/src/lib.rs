@@ -298,15 +298,12 @@ fn cmd_read_cover(app: AppHandle, path: String) -> Result<Response, String> {
     Ok(Response::new(audio_meta::read_cover(&path)?.unwrap_or_default()))
 }
 
-/// Largest embedded JPEG preview of a TIFF / DNG / RAW working copy (empty response when there is none).
+/// Largest embedded JPEG preview of a TIFF / DNG / RAW / CR3 / RAF working copy (empty response when there is none).
 #[tauri::command]
 fn cmd_read_preview(app: AppHandle, path: String) -> Result<Response, String> {
     let path = ensure_in_work_dir(&app, &path)?;
-    let preview = match write::detect_format(&path) {
-        Ok(f) if write::is_tiff_family(&f) => metadata::tiff::read_embedded_preview(&path).ok().flatten(),
-        _ => None,
-    };
-    Ok(Response::new(preview.unwrap_or_default()))
+    let fmt = write::detect_format(&path)?;
+    Ok(Response::new(metadata::raw_preview::read_preview(&path, &fmt)?.unwrap_or_default()))
 }
 
 /// Reads a picked file (path or content URI) for in-memory use, e.g. a new cover image.

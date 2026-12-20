@@ -330,6 +330,8 @@ class MainActivity : TauriActivity() {{
 
     override fun onWebViewCreate(webView: WebView) {{
         webView.addJavascriptInterface(metra, "MetraAndroid")
+        webView.setOverScrollMode(android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS)
+        webView.isVerticalScrollBarEnabled = false
         metra.attach(webView)
     }}
 

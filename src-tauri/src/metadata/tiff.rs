@@ -10,14 +10,14 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-struct Rd { f: File, len: u64 }
+pub(super) struct Rd { f: File, pub(super) len: u64 }
 impl Rd {
-    fn open(path: &Path) -> Result<Rd, String> {
+    pub(super) fn open(path: &Path) -> Result<Rd, String> {
         let mut f = File::open(path).map_err(|e| format!("Could not open file: {e}"))?;
         let len = f.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         Ok(Rd { f, len })
     }
-    fn at(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
+    pub(super) fn at(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
         if off.checked_add(n as u64)? > self.len { return None; }
         self.f.seek(SeekFrom::Start(off)).ok()?;
         let mut b = vec![0u8; n];
@@ -30,7 +30,7 @@ fn r16(b: &[u8], le: bool) -> u16 { if le { u16::from_le_bytes([b[0], b[1]]) } e
 fn r32(b: &[u8], le: bool) -> u32 { if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) } }
 fn w16(le: bool, v: u16) -> [u8; 2] { if le { v.to_le_bytes() } else { v.to_be_bytes() } }
 fn w32(le: bool, v: u32) -> [u8; 4] { if le { v.to_le_bytes() } else { v.to_be_bytes() } }
-fn unit(ty: u16) -> u64 { match ty { 3 | 8 => 2, 4 | 9 | 11 => 4, 5 | 10 | 12 => 8, _ => 1 } }
+fn unit(ty: u16) -> u64 { match ty { 3 | 8 => 2, 4 | 9 | 11 | 13 => 4, 5 | 10 | 12 => 8, _ => 1 } }
 
 /// (little endian, offset of IFD0). Accepts classic TIFF and the RAW variants (ORF "IIRO", RW2 "IIU").
 fn header(rd: &mut Rd) -> Result<(bool, u32), String> {
@@ -89,11 +89,13 @@ pub fn read_tiff_metadata(path: &Path) -> Result<(Vec<MetadataField>, Option<Gps
 }
 
 /// Largest preview we are willing to hand to the UI.
-const MAX_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
+pub(super) const MAX_PREVIEW_BYTES: u64 = 40 * 1024 * 1024;
+/// How much of the file head the fallback scan looks at (previews sit before the sensor data).
+pub(super) const SCAN_BYTES: u64 = 8 * 1024 * 1024;
 
 /// True for a JPEG a browser can show (baseline / extended / progressive). Lossless JPEG (SOF3), which DNG and some
 /// RAW formats use for the *raw sensor data*, is rejected, as is anything that does not start with SOI.
-fn is_displayable_jpeg(b: &[u8]) -> bool {
+pub(super) fn is_displayable_jpeg(b: &[u8]) -> bool {
     if b.len() < 4 || b[0] != 0xFF || b[1] != 0xD8 { return false; }
     let mut i = 2usize;
     while i + 4 <= b.len() {
@@ -118,6 +120,54 @@ fn is_displayable_jpeg(b: &[u8]) -> bool {
     false
 }
 
+/// Exact length (through EOI) of the JPEG at the start of `b`, or None when it is not a complete, displayable JPEG.
+/// Skips marker segments by their length (so a thumbnail inside APP1 never ends the walk early) and scans entropy data
+/// for the first real marker.
+pub(super) fn jpeg_len(b: &[u8]) -> Option<usize> {
+    if !is_displayable_jpeg(b) { return None; }
+    let mut i = 2usize;
+    while i + 1 < b.len() {
+        if b[i] != 0xFF { i += 1; continue; }
+        match b[i + 1] {
+            0xFF => i += 1,
+            0x00 | 0x01 | 0xD0..=0xD8 => i += 2,
+            0xD9 => return Some(i + 2),
+            _ => {
+                if i + 4 > b.len() { return None; }
+                let seg = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+                if seg < 2 { return None; }
+                i += 2 + seg;
+            }
+        }
+    }
+    None
+}
+
+/// Largest complete, displayable JPEG found anywhere in `buf` (scan for SOI, then verify with `jpeg_len`).
+pub(super) fn largest_jpeg_in(buf: &[u8]) -> Option<Vec<u8>> {
+    let (mut best, mut i): (Option<&[u8]>, usize) = (None, 0);
+    while i + 3 <= buf.len() {
+        if buf[i..i + 3] != [0xFF, 0xD8, 0xFF] { i += 1; continue; }
+        match jpeg_len(&buf[i..]) {
+            Some(n) => {
+                if best.map_or(true, |b| n > b.len()) { best = Some(&buf[i..i + n]); }
+                i += n;
+            }
+            None => i += 3,
+        }
+    }
+    best.map(<[u8]>::to_vec)
+}
+
+/// Candidate bytes -> a displayable JPEG cut at its EOI marker (zero padding after it is dropped), or None.
+pub(super) fn finish_jpeg(mut buf: Vec<u8>) -> Option<Vec<u8>> {
+    if !is_displayable_jpeg(&buf) { return None; }
+    let tail = buf.len().saturating_sub(64 * 1024);
+    let p = buf[tail..].windows(2).rposition(|w| w == [0xFF, 0xD9])?;
+    buf.truncate(tail + p + 2);
+    Some(buf)
+}
+
 /// Single SHORT/LONG value of an entry (None for arrays or other types).
 fn val1(e: &[u8; 12], le: bool) -> Option<u32> {
     if r32(&e[4..8], le) != 1 { return None; }
@@ -136,7 +186,7 @@ fn collect_previews(rd: &mut Rd, ifd: &RawIfd, le: bool, depth: u8, queue: &mut 
     if depth < 3 {
         if let Some(e) = find(0x014A) {
             if let Some(d) = decode(rd, e, le, 256) {
-                if r16(&e[2..4], le) == 4 { for c in d.data.chunks_exact(4).take(32) { queue.push((r32(c, le), depth + 1)); } }
+                if matches!(r16(&e[2..4], le), 4 | 13) { for c in d.data.chunks_exact(4).take(32) { queue.push((r32(c, le), depth + 1)); } }
             }
         }
     }
@@ -161,15 +211,14 @@ pub fn read_embedded_preview(path: &Path) -> Result<Option<Vec<u8>>, String> {
     cands.sort_by(|a, b| b.1.cmp(&a.1));
     cands.dedup();
     for (o, l) in cands {
-        let Some(mut buf) = rd.at(o, l as usize) else { continue };
-        if !is_displayable_jpeg(&buf) { continue; }
-        // must contain the end-of-image marker (allow zero padding after it)
-        let tail = buf.len().saturating_sub(4096);
-        let Some(p) = buf[tail..].windows(2).rposition(|w| w == [0xFF, 0xD9]) else { continue };
-        buf.truncate(tail + p + 2);
-        return Ok(Some(buf));
+        // cheap SOI check first: raw sensor strips are huge and must not be read just to be rejected
+        if rd.at(o, 2).as_deref() != Some(&[0xFF, 0xD8][..]) { continue; }
+        let Some(buf) = rd.at(o, l as usize) else { continue };
+        if let Some(j) = finish_jpeg(buf) { return Ok(Some(j)); }
     }
-    Ok(None)
+    // Nothing reachable through the IFDs (MakerNote previews of ARW / ORF / PEF ...): look for a whole JPEG near the file head.
+    let head = rd.at(0, rd.len.min(SCAN_BYTES) as usize).unwrap_or_default();
+    Ok(largest_jpeg_in(&head))
 }
 
 fn new_entry(le: bool, e: &E, buf: &mut Vec<u8>, base: u64) -> [u8; 12] {

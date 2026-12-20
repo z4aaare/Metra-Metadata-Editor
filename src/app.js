@@ -222,7 +222,6 @@ function showTab() {
   ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
   $("p-batch").hidden = tab !== "batch";
   $("empty").hidden = Boolean(S.info) || tab === "batch";
-  $("dock").classList.toggle("off", !S.info && tab !== "batch");
   updateDirty();
 }
 // Hide the dock and Save pill while the on-screen keyboard is open (viewport shrinks); reset on rotation.

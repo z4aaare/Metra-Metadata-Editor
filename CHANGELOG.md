@@ -2,6 +2,20 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.4.2] - 2026-12-20
+
+### Fixed
+- **Scroll feel on Android**: no more double-flick that shoots past the content. `body` uses `overflow-x: clip`; the forced `overscroll-behavior-y` / `touch-action: pan-y` on `body` and `#view` are gone, the batch chips allow `pan-x pan-y`, and `-webkit-overflow-scrolling` is no longer forced on sheets and the log. Sheets still lock the page (`modal-open`). The WebView now uses `OVER_SCROLL_IF_CONTENT_SCROLLS` and hides its vertical scrollbar (CI patch).
+- **Bottom dock is always active**: Batch (and Details · Batch · Info) can be used before any file is open. Details and Info show the clean "Open a file" empty state.
+- **RAW preview** is found in more files: SubIFD lists of type `IFD` (13), previews that are not reachable through the IFDs (Sony ARW, Olympus ORF, Pentax PEF MakerNote previews) via a bounded head scan, zero padding of any length after the JPEG's end marker, and raw sensor strips are no longer read just to be rejected. Preview limit raised to 40 MB.
+
+### Added
+- Embedded JPEG preview for **Canon CR3** (`uuid` / `moov` boxes) and **Fujifilm RAF** (header pointers). Metadata of both stays read-only. `cmd_read_preview` is still limited to the working folder, and real read errors are now returned instead of swallowed; a file with no preview simply shows no preview card.
+- Unit tests for RAF, CR3, MakerNote-style previews, SubIFD type 13 and padded JPEG ends.
+
+### Docs
+- `versionCode` 4002. `identifier` (`dev.metra.editor`) and the signing flow are unchanged.
+
 ## [0.4.1] - 2026-12-20
 
 ### Added
