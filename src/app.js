@@ -68,10 +68,12 @@ function setModalOpen(on) {
 }
 function hideNow() {
   if (!overlay) return;
+  const closed = overlay;
   $(overlay).classList.remove("show");
   $("scrim").classList.remove("show");
   setModalOpen(false);
   overlay = null;
+  if (closed === "sheet-presets") renderBatchPresets();
 }
 function showOverlay(id) {
   if (overlay) { hideNow(); history.replaceState({ o: id }, ""); } else history.pushState({ o: id }, "");
@@ -695,7 +697,12 @@ $("btn-clear").addEventListener("click", () => setClear(true));
 $("btn-clear-undo").addEventListener("click", () => setClear(false));
 
 /* ---------- presets (stored locally) ---------- */
-const PKEYS = ["Title", "Authors", "Copyright", "Comments", "Subject", "Tags", "Program name"];
+const PRESET_FIELDS = {
+  All: ["Title", "Authors", "Subject", "Comments", "Tags", "Copyright", "Genre", "Year"],
+  Image: ["Title", "Authors", "Subject", "Comments", "Tags", "Copyright", "Program name"],
+  Audio: ["Title", "Authors", "Album", "Album artist", "Genre", "Year", "Conductor", "Mood", "Tags", "Comments", "Copyright"],
+  Video: ["Title", "Authors", "Subject", "Comments", "Genre", "Year", "Copyright", "Program name"],
+};
 const ALIAS = { authors: ["author", "artist"], comments: ["comment"], "program name": ["software", "encoded by"], subject: ["description"], tags: ["keywords"] };
 /* Preset categories. "All" presets fit every file type. For 0.6.0 add "Document" here and `document: "Document"` to MEDIA_CAT. */
 const PRESET_CATS = ["All", "Image", "Audio", "Video"];
@@ -714,24 +721,33 @@ function loadPresets() {
 const savePresets = (l) => { try { localStorage.setItem(PSTORE, JSON.stringify(l)); } catch {} };
 const presetCat = (p) => (PRESET_CATS.includes(p.cat) ? p.cat : "All");
 const catLabel = (c) => (c === "All" ? t("presets.all") : t(`presets.cat.${c}`));
+const presetCount = (category) => loadPresets().filter((p) => presetCat(p) === category).length;
 /** Presets shown under a filter: pinned first, then the rest in saved order. A category also lists the all-type presets. */
-function presetsFor(filter) {
-  const l = loadPresets().filter((p) => filter === "All" || presetCat(p) === filter || presetCat(p) === "All");
+function presetsFor(filter, presets = loadPresets()) {
+  const l = presets.filter((p) => filter === "All" || presetCat(p) === filter || presetCat(p) === "All");
   return [...l.filter((p) => p.pinned), ...l.filter((p) => !p.pinned)];
 }
 const PF = { sheet: "All", batch: "All" }; // active category filters
 let EDITING_PRESET_ID = null;
-const catChips = (cur) => PRESET_CATS.map((c) => `<button type="button" class="pcat${c === cur ? " on" : ""}" data-cat="${esc(c)}" aria-pressed="${c === cur}">${esc(catLabel(c))}</button>`).join("");
+const catChips = (cur) => PRESET_CATS.map((c) => `<button type="button" class="pcat${c === cur ? " on" : ""}" data-cat="${esc(c)}" aria-pressed="${c === cur}">${esc(catLabel(c))} (${presetCount(c)})</button>`).join("");
 function updatePresetModeUi() {
   $("preset-save").textContent = t(EDITING_PRESET_ID ? "presets.update" : "presets.save");
   $("preset-cancel").hidden = !EDITING_PRESET_ID;
 }
+function presetFieldValues() {
+  return Object.fromEntries($$(".pf").map((i) => [i.dataset.k, i.value]));
+}
+function renderPresetFields(values = presetFieldValues()) {
+  const cat = PRESET_CATS.includes($("preset-cat").value) ? $("preset-cat").value : "All";
+  $("preset-fields").innerHTML = PRESET_FIELDS[cat].map((k) => `<input class="in pf" data-k="${esc(k)}" placeholder="${esc(tf(k))}" value="${esc(values[k] || "")}" />`).join("");
+}
 function clearPresetForm() {
   $("preset-name").value = "";
   $("preset-cat").value = "All";
-  $$(".pf").forEach((i) => { i.value = ""; });
+  renderPresetFields({});
 }
 function renderPresets() {
+  const values = presetFieldValues();
   $("preset-cats").innerHTML = catChips(PF.sheet);
   const list = presetsFor(PF.sheet);
   $("preset-list").innerHTML = list.length ? list.map((p) => {
@@ -741,21 +757,29 @@ function renderPresets() {
   }).join("") : `<p class="note">${t("presets.empty")}</p>`;
   const keep = $("preset-cat").value || PF.sheet;
   $("preset-cat").innerHTML = PRESET_CATS.map((c) => `<option value="${esc(c)}"${c === keep ? " selected" : ""}>${esc(catLabel(c))}</option>`).join("");
-  if (!$("preset-fields").children.length) $("preset-fields").innerHTML = PKEYS.map((k) => `<input class="in pf" data-k="${esc(k)}" placeholder="${esc(tf(k))}" />`).join("");
+  renderPresetFields(values);
   updatePresetModeUi();
 }
-$("btn-presets").addEventListener("click", () => { PF.sheet = S.info ? fileCat() : "All"; if (!EDITING_PRESET_ID) $("preset-cat").value = ""; renderPresets(); showOverlay("sheet-presets"); });
+function openPresetSheet(filter) {
+  PF.sheet = filter;
+  if (!EDITING_PRESET_ID) $("preset-cat").value = "";
+  renderPresets();
+  showOverlay("sheet-presets");
+}
+$("btn-presets").addEventListener("click", () => openPresetSheet(S.info ? fileCat() : "All"));
+$("batch-manage-presets").addEventListener("click", () => openPresetSheet(PF.batch));
 $("preset-cats").addEventListener("click", (e) => {
   const c = e.target.closest("[data-cat]");
   if (c) { PF.sheet = c.dataset.cat; if (!EDITING_PRESET_ID) $("preset-cat").value = PF.sheet; renderPresets(); }
 });
+$("preset-cat").addEventListener("change", () => renderPresetFields());
 $("preset-list").addEventListener("click", (e) => {
   const a = e.target.closest("[data-apply]"), d = e.target.closest("[data-del]"), pn = e.target.closest("[data-pin]"), ed = e.target.closest("[data-edit]");
-  if (pn) { savePresets(loadPresets().map((p) => (p.id === pn.dataset.pin ? { ...p, pinned: !p.pinned } : p))); renderPresets(); return; }
+  if (pn) { savePresets(loadPresets().map((p) => (p.id === pn.dataset.pin ? { ...p, pinned: !p.pinned } : p))); renderPresets(); renderBatchPresets(); return; }
   if (d) {
     savePresets(loadPresets().filter((p) => p.id !== d.dataset.del));
     if (EDITING_PRESET_ID === d.dataset.del) { EDITING_PRESET_ID = null; clearPresetForm(); $("preset-form").open = false; }
-    renderPresets(); return;
+    renderPresets(); renderBatchPresets(); return;
   }
   if (ed) {
     const p = loadPresets().find((x) => x.id === ed.dataset.edit);
@@ -763,7 +787,7 @@ $("preset-list").addEventListener("click", (e) => {
     EDITING_PRESET_ID = p.id;
     $("preset-name").value = p.name;
     $("preset-cat").value = presetCat(p);
-    $$(".pf").forEach((i) => { i.value = p.values[i.dataset.k] || ""; });
+    renderPresetFields(p.values);
     updatePresetModeUi();
     $("preset-form").open = true;
     $("preset-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -793,11 +817,11 @@ $("preset-save").addEventListener("click", () => {
     savePresets(l.map((p) => p.id === EDITING_PRESET_ID ? { ...p, name, cat, values } : p));
     EDITING_PRESET_ID = null;
     $("preset-form").open = false;
-    clearPresetForm(); renderPresets(); toast(t("presets.updated"));
+    clearPresetForm(); renderPresets(); renderBatchPresets(); toast(t("presets.updated"));
     return;
   }
   l.push({ id: `p${Date.now()}`, name, cat, pinned: false, values }); savePresets(l);
-  clearPresetForm(); renderPresets(); toast(t("presets.saved"));
+  clearPresetForm(); renderPresets(); renderBatchPresets(); toast(t("presets.saved"));
 });
 $("preset-cancel").addEventListener("click", () => {
   EDITING_PRESET_ID = null;
@@ -857,12 +881,17 @@ function updateBatchUi() {
 }
 /** Preset picker of the Batch tab: tap a preset to apply it to every chosen file (typed fields override it). */
 function renderBatchPresets() {
-  if (B.preset && !loadPresets().some((p) => p.id === B.preset)) B.preset = null;
+  const presets = loadPresets();
+  let selected = B.preset ? presets.find((p) => p.id === B.preset) : null;
+  if (B.preset && !selected) B.preset = null;
+  if (selected && PF.batch !== "All" && presetCat(selected) !== "All" && presetCat(selected) !== PF.batch) {
+    PF.batch = presetCat(selected);
+  }
   $("batch-pcats").innerHTML = catChips(PF.batch);
-  const l = presetsFor(PF.batch);
+  const l = presetsFor(PF.batch, presets);
   $("batch-pchips").innerHTML = l.length ? l.map((p) => `<button type="button" class="pchip${B.preset === p.id ? " on" : ""}" data-pid="${esc(p.id)}" aria-pressed="${B.preset === p.id}">${p.pinned ? "★ " : ""}${esc(p.name)}</button>`).join("") : `<span class="note">${esc(t("presets.empty"))}</span>`;
-  const p = loadPresets().find((x) => x.id === B.preset);
-  $("batch-psel").textContent = p ? t("presets.batchsel", { name: p.name, n: Object.values(p.values).filter((v) => String(v).trim()).length }) : "";
+  const values = selected ? Object.entries(selected.values).filter(([, v]) => String(v).trim()).map(([k, v]) => `${esc(tf(k))}: ${esc(v)}`).join(" · ") : "";
+  $("batch-psel").innerHTML = selected ? t("presets.batchsel", { name: esc(selected.name), values }) : "";
   updateBatchUi();
 }
 $("batch-pcats").addEventListener("click", (e) => { const c = e.target.closest("[data-cat]"); if (c) { PF.batch = c.dataset.cat; renderBatchPresets(); } });

@@ -53,7 +53,7 @@ const EN = {
   "c.Image": "Image", "c.Description": "Description", "c.Origin": "Origin", "c.Camera": "Camera", "c.Advanced photo": "Advanced photo", "c.GPS": "GPS",
   "c.Text chunks": "Text chunks", "c.Song": "Song", "c.More": "More", "c.Legacy ID3v1": "Legacy ID3v1", "c.PDF Document": "PDF Document",
   // 0.5.0: video, Raw Tag Editor, preset categories / pins, no preview
-  "f.Conductor": "Conductor", "f.Mood": "Mood", "f.Genre": "Genre", "f.Grouping": "Grouping", "f.Original artist": "Original artist", "f.Encoded by": "Encoded by",
+  "f.Conductor": "Conductor", "f.Mood": "Mood", "f.Genre": "Genre", "f.Album": "Album", "f.Album artist": "Album artist", "f.Year": "Year", "f.Grouping": "Grouping", "f.Original artist": "Original artist", "f.Encoded by": "Encoded by",
   "f.Subtitle": "Subtitle", "f.ISRC": "ISRC", "f.Media created": "Media created", "f.Media modified": "Media modified", "f.Duration": "Duration",
   "f.Bitrate": "Bitrate", "f.Sample rate": "Sample rate", "f.Channels": "Channels",
   "c.Audio": "Audio", "c.Video": "Video", "c.Other attributes": "Other attributes", "c.Other frames": "Other frames",
@@ -61,9 +61,9 @@ const EN = {
   "raw.add": "+ Add tag", "raw.key": "Tag name", "raw.value": "Value", "raw.del": "Delete tag", "raw.none": "No custom tags yet.", "raw.dup": "The tag name “{k}” is used twice.", "raw.pending": "Raw tag changes: {n}",
   "raw.k.TXXX": "ID3 custom text frames (TXXX)", "raw.k.Vorbis comment": "Vorbis comments", "raw.k.Freeform atom": "MP4 freeform atoms (----)", "raw.k.PNG text": "PNG text chunks (tEXt / iTXt)",
   "ro.badge": "Read-only", "preview.none": "No embedded preview",
-  "presets.all": "All", "presets.cat.Image": "Image", "presets.cat.Audio": "Audio", "presets.cat.Video": "Video", "presets.cat.Document": "Document", "presets.cat": "Applies to",
-  "presets.pin": "Pin preset", "presets.unpin": "Unpin preset", "presets.pinned": "Pinned", "presets.batch": "Preset", "presets.batchnote": "Tap a preset to apply it to every file below. Fields you type here override it.",
-  "presets.batchnone": "No preset", "presets.batchsel": "Preset “{name}” · {n} field(s)", "batch.applypreset": "Apply preset & save copies",
+  "presets.all": "All", "presets.cat.Image": "Image", "presets.cat.Audio": "Audio", "presets.cat.Video": "Video", "presets.cat.Document": "Document", "presets.cat": "Applies to", "presets.manage": "Manage presets",
+  "presets.pin": "Pin preset", "presets.unpin": "Unpin preset", "presets.pinned": "Pinned", "presets.batch": "Preset", "presets.batchnote": "Tap a preset to apply it to every file below. Fields you type here override it.", "presets.available": "Available presets",
+  "presets.batchnone": "No preset", "presets.batchsel": "Preset “{name}” · {values}", "batch.applypreset": "Apply preset & save copies",
 };
 const ID = {
   "app.subtitle": "Editor metadata", "app.close": "Tutup file", "app.open": "Buka file", "app.settings": "Pengaturan", "app.save": "Simpan",
@@ -135,9 +135,9 @@ const ID = {
   "raw.add": "+ Tambah tag", "raw.key": "Nama tag", "raw.value": "Nilai", "raw.del": "Hapus tag", "raw.none": "Belum ada tag kustom.", "raw.dup": "Nama tag “{k}” dipakai dua kali.", "raw.pending": "Perubahan tag mentah: {n}",
   "raw.k.TXXX": "Frame teks kustom ID3 (TXXX)", "raw.k.Vorbis comment": "Komentar Vorbis", "raw.k.Freeform atom": "Atom bebas MP4 (----)", "raw.k.PNG text": "Potongan teks PNG (tEXt / iTXt)",
   "ro.badge": "Hanya baca", "preview.none": "Tidak ada pratinjau tertanam",
-  "presets.all": "Semua", "presets.cat.Image": "Gambar", "presets.cat.Audio": "Audio", "presets.cat.Video": "Video", "presets.cat.Document": "Dokumen", "presets.cat": "Berlaku untuk",
-  "presets.pin": "Sematkan preset", "presets.unpin": "Lepas sematan preset", "presets.pinned": "Disematkan", "presets.batch": "Preset", "presets.batchnote": "Ketuk preset untuk menerapkannya ke semua file di bawah. Kolom yang Anda isi di sini menimpanya.",
-  "presets.batchnone": "Tanpa preset", "presets.batchsel": "Preset “{name}” · {n} kolom", "batch.applypreset": "Terapkan preset & simpan salinan",
+  "presets.all": "Semua", "presets.cat.Image": "Gambar", "presets.cat.Audio": "Audio", "presets.cat.Video": "Video", "presets.cat.Document": "Dokumen", "presets.cat": "Berlaku untuk", "presets.manage": "Kelola preset",
+  "presets.pin": "Sematkan preset", "presets.unpin": "Lepas sematan preset", "presets.pinned": "Disematkan", "presets.batch": "Preset", "presets.batchnote": "Ketuk preset untuk menerapkannya ke semua file di bawah. Kolom yang Anda isi di sini menimpanya.", "presets.available": "Preset tersedia",
+  "presets.batchnone": "Tanpa preset", "presets.batchsel": "Preset “{name}” · {values}", "batch.applypreset": "Terapkan preset & simpan salinan",
 };
 const DICT = { en: EN, id: ID };
 let cur = "en";

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.5.1" />
+  <meta name="app-version" content="0.5.2" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -105,10 +105,10 @@
         <div class="bchips" id="batch-chips" hidden></div>
       </div>
       <div class="card" id="batch-presets">
-        <h3 data-i="presets.batch">Preset</h3>
+        <div class="row-head batch-preset-head"><h3 data-i="presets.batch" style="margin:0">Preset</h3><button type="button" class="btn small" id="batch-manage-presets" data-i="presets.manage" style="margin-left:auto">Manage presets</button></div>
         <p class="note" data-i="presets.batchnote"></p>
         <div class="pcats" id="batch-pcats"></div>
-        <div class="pchips" id="batch-pchips"></div>
+        <div class="bpreset-box"><div class="bpreset-label" data-i="presets.available">Available presets</div><div class="pchips" id="batch-pchips"></div></div>
         <p class="note" id="batch-psel"></p>
       </div>
       <div class="card" id="batch-fields">
@@ -168,7 +168,7 @@
     <i class="grab"></i><h2 data-i="presets.title">Presets</h2>
     <p class="note" data-i="presets.note">Empty fields never overwrite existing values. Only fields this file format can store are applied.</p>
     <div class="pcats" id="preset-cats"></div>
-    <div id="preset-list"></div>
+    <div class="bpreset-box"><div class="bpreset-label" data-i="presets.available">Available presets</div><div id="preset-list"></div></div>
     <details class="newp" id="preset-form"><summary data-i="presets.new">+ New preset</summary>
       <input class="in" id="preset-name" data-i-ph="presets.name" placeholder="Preset name" />
       <label class="field"><span data-i="presets.cat">Applies to</span><select class="in" id="preset-cat"></select></label>

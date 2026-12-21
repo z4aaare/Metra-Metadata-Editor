@@ -2,6 +2,11 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.5.2] - 2026-12-21
+
+### Improved
+- **Batch presets** can now be managed directly from the Batch tab, with the selected preset's values previewed in the card.
+
 ## [0.5.1] - 2026-12-21
 
 ### Improved
