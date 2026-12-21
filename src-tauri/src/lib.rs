@@ -1,8 +1,8 @@
 pub mod metadata;
 
 use filetime::FileTime;
-use metadata::{audio_meta, exif_write, fs_attrs, image_meta, inspect_file, resolve_save_target, write, FileInspection};
-use serde::Serialize;
+use metadata::{audio_meta, batch_zip, exif_write, fs_attrs, image_meta, inspect_file, resolve_save_target, write, FileInspection};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -127,20 +127,16 @@ fn ensure_in_work_dir(app: &AppHandle, path_str: &str) -> Result<PathBuf, String
     Ok(target_canon)
 }
 
-/// Copies the picked file (path or content URI) into the app cache and returns the working copy.
-#[tauri::command]
-fn cmd_import_file(app: AppHandle, source: String) -> Result<Imported, String> {
-    let name = name_from_source(&source);
-    let dest = work_dir(&app)?.join(&name);
-
-    let mut src = open_source(&app, &source, false)?;
+/// Copies a picked file (path or content URI) to `dest`, keeping its timestamps.
+fn copy_source(app: &AppHandle, source: &str, dest: &Path) -> Result<(), String> {
+    let mut src = open_source(app, source, false)?;
     let meta = src.metadata().ok();
     if let Some(m) = &meta {
         if m.len() > MAX_FILE_BYTES {
             return Err("File is larger than 512 MB".to_string());
         }
     }
-    let mut out = fs::File::create(&dest).map_err(|e| format!("Could not create working copy: {e}"))?;
+    let mut out = fs::File::create(dest).map_err(|e| format!("Could not create working copy: {e}"))?;
     std::io::copy(&mut src, &mut out).map_err(|e| format!("Could not copy file: {e}"))?;
     out.flush().map_err(|e| e.to_string())?;
     drop(out);
@@ -148,11 +144,20 @@ fn cmd_import_file(app: AppHandle, source: String) -> Result<Imported, String> {
     // Keep the original timestamps on the working copy.
     if let Some(m) = meta {
         let _ = filetime::set_file_times(
-            &dest,
+            dest,
             FileTime::from_last_access_time(&m),
             FileTime::from_last_modification_time(&m),
         );
     }
+    Ok(())
+}
+
+/// Copies the picked file (path or content URI) into the app cache and returns the working copy.
+#[tauri::command]
+fn cmd_import_file(app: AppHandle, source: String) -> Result<Imported, String> {
+    let name = name_from_source(&source);
+    let dest = work_dir(&app)?.join(&name);
+    copy_source(&app, &source, &dest)?;
     Ok(Imported { path: dest.to_string_lossy().into_owned(), name })
 }
 
@@ -452,17 +457,67 @@ fn cmd_batch_import(app: AppHandle, sources: Vec<String>) -> Result<Vec<Imported
 }
 
 /// Applies common fields to every working copy; one bad file never stops the others.
+/// With `clear`, each file is stripped first (except the `keep` groups) and the fields are applied on top.
 #[tauri::command]
-fn cmd_batch_apply(app: AppHandle, paths: Vec<String>, edits: Vec<(String, String)>) -> Result<Vec<write::BatchResult>, String> {
+fn cmd_batch_apply(app: AppHandle, paths: Vec<String>, edits: Vec<(String, String)>, clear: Option<bool>, keep: Option<Vec<String>>) -> Result<Vec<write::BatchResult>, String> {
+    let (clear, keep) = (clear.unwrap_or(false), keep.unwrap_or_default());
     let mut out = Vec::new();
     for p in paths {
         let path = ensure_in_work_dir(&app, &p)?;
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
         let format = write::detect_format(&path).unwrap_or_default();
-        let r = write::batch_apply_one(&path, &edits);
+        let r = write::batch_process_one(&path, &edits, clear, &keep);
         out.push(write::BatchResult { path: p, name, format, ok: r.is_ok(), message: r.unwrap_or_else(|e| e) });
     }
     Ok(out)
+}
+
+/// Working folder root; unlike `work_dir` it does not wipe anything.
+fn work_base(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("work");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not prepare working folder: {e}"))?;
+    Ok(dir)
+}
+
+/// Batch preview: copies ONE queued file into `work/pv` (replacing the previous preview copy) so the normal
+/// read commands can serve it. The batch's own working copies are untouched.
+#[tauri::command]
+fn cmd_peek_import(app: AppHandle, source: String) -> Result<Imported, String> {
+    let name = name_from_source(&source);
+    let dir = work_base(&app)?.join("pv");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dest = dir.join(&name);
+    copy_source(&app, &source, &dest)?;
+    Ok(Imported { path: dest.to_string_lossy().into_owned(), name })
+}
+
+#[tauri::command]
+fn cmd_peek_clear(app: AppHandle) -> Result<(), String> {
+    let _ = fs::remove_dir_all(work_base(&app)?.join("pv"));
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ZipItem {
+    path: String,
+    /// Wanted entry name (already carries the right extension); sanitised and de-duplicated in Rust.
+    name: String,
+}
+
+/// Streams the edited working copies into a flat `.zip` inside the working folder and returns its path.
+#[tauri::command]
+fn cmd_batch_zip(app: AppHandle, items: Vec<ZipItem>, zip_name: String) -> Result<String, String> {
+    if items.is_empty() { return Err("Nothing to zip".into()); }
+    let mut srcs = Vec::with_capacity(items.len());
+    for it in &items { srcs.push(ensure_in_work_dir(&app, &it.path)?); }
+    let names = batch_zip::unique_names(&items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>());
+    let dir = work_base(&app)?.join("_zip");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(batch_zip::zip_file_name(&zip_name));
+    batch_zip::write_zip(&srcs.into_iter().zip(names).collect::<Vec<_>>(), &out)?;
+    Ok(ensure_in_work_dir(&app, &out.to_string_lossy())?.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -538,6 +593,9 @@ pub fn run() {
             cmd_session_clear,
             cmd_batch_import,
             cmd_batch_apply,
+            cmd_peek_import,
+            cmd_peek_clear,
+            cmd_batch_zip,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

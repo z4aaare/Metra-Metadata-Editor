@@ -1,6 +1,6 @@
 [package]
 name = "metra"
-version = "0.5.2"
+version = "0.6.0"
 description = "Metadata & hex editor for Android and desktop"
 authors = ["Metra"]
 edition = "2021"
@@ -27,6 +27,9 @@ filetime = "0.2"
 # which keeps the APK small; lofty has no other optional features we need.
 lofty = { version = "0.26", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+# 0.6.0: Batch .zip output. No compression feature on purpose (Stored only): photos, video and audio are already
+# compressed, so deflate would cost CPU and APK size for almost no gain. No bzip2 / zstd / aes.
+zip = { version = "2", default-features = false }
 
 # Small & fast release binaries (this is what keeps the APK light).
 [profile.release]

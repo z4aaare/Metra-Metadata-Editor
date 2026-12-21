@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.5.2" />
+  <meta name="app-version" content="0.6.0" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -118,7 +118,26 @@
         <label class="field"><span data-i="f.Title">Title</span><input class="in bf" data-k="Title" /></label>
         <label class="field"><span data-i="f.Comments">Comments</span><input class="in bf" data-k="Comments" /></label>
       </div>
+      <div class="card" id="batch-clean">
+        <label class="switch first"><input type="checkbox" id="batch-clear" /><span class="track"></span><span><i data-i="batch.clear">Remove all metadata</i> <small class="note" data-i="batch.clearnote"></small></span></label>
+        <div class="bpreset-box" id="batch-keep" hidden>
+          <div class="bpreset-label" data-i="batch.keep">Keep when cleaning</div>
+          <div class="keeps">
+            <label class="keep"><input type="checkbox" data-keep="gps" /><span data-i="keep.gps">Location (GPS)</span></label>
+            <label class="keep"><input type="checkbox" data-keep="serial" /><span data-i="keep.serial">Camera &amp; lens serial number</span></label>
+            <label class="keep"><input type="checkbox" data-keep="date" /><span data-i="keep.date">Date taken / created</span></label>
+            <label class="keep"><input type="checkbox" data-keep="camera" /><span data-i="keep.camera">Camera &amp; lens info</span></label>
+            <label class="keep"><input type="checkbox" data-keep="copyright" /><span data-i="keep.copyright">Copyright / Author / Artist</span></label>
+            <label class="keep"><input type="checkbox" data-keep="rating" /><span data-i="keep.rating">Rating &amp; tags</span></label>
+          </div>
+        </div>
+      </div>
+      <div class="card" id="batch-output">
+        <div class="bpreset-label" data-i="batch.out">Output</div>
+        <div class="seg" id="batch-out-seg"><button type="button" class="on" data-o="files" data-i="batch.out.files">Separate files</button><button type="button" data-o="zip" data-i="batch.out.zip">Save as .zip</button></div>
+      </div>
       <label class="switch card" id="batch-over-row" hidden><input type="checkbox" id="batch-over" /><span class="track"></span><span><i data-i="batch.overwrite">Overwrite the originals</i> <small class="note" data-i="batch.overwritenote"></small></span></label>
+      <p class="note batch-sum" id="batch-sum" aria-live="polite"></p>
       <button class="btn primary block" id="batch-run" data-i="batch.apply" disabled>Apply &amp; save copies</button>
       <div class="log mono" id="batch-log" hidden></div>
     </section>
@@ -206,6 +225,12 @@
   <div class="lightbox" id="lightbox">
     <div class="lb-stage" id="lb-stage"><img id="lb-img" alt="" draggable="false" /></div>
     <button class="icon-btn glass lb-close" id="lb-close" data-i-aria="lb.close" aria-label="Close">✕</button>
+    <div class="lb-tile" id="lb-tile" hidden></div>
+    <div class="glass lb-panel" id="lb-panel" hidden>
+      <div class="lb-name" id="lb-name"></div>
+      <div class="lb-meta" id="lb-meta"></div>
+      <div class="lb-nav"><button type="button" class="btn small" id="lb-prev" data-i="batch.prev">‹ Prev</button><button type="button" class="btn small danger" id="lb-del" data-i="batch.delete">Remove from Batch</button><button type="button" class="btn small" id="lb-next" data-i="batch.next">Next ›</button></div>
+    </div>
     <div class="glass lb-ctl"><button class="icon-btn" id="lb-out" data-i-aria="lb.out" aria-label="Zoom out">−</button><button class="btn small" id="lb-zoom">100%</button><button class="icon-btn" id="lb-in" data-i-aria="lb.in" aria-label="Zoom in">+</button></div>
   </div>
 

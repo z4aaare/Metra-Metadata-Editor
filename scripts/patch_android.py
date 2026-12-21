@@ -2,7 +2,7 @@
 """CI patch for the generated Tauri Android project (src-tauri/gen/android).
 
 Adds, idempotently:
-  * VIEW / SEND intent filters for image/* and audio/*  ("Open with Metra", "Share to Metra")
+  * VIEW / SEND / SEND_MULTIPLE intent filters for image/* and audio/*  ("Open with Metra", "Share to Metra", multi-file share -> Batch)
   * MetraBridge.kt   - copies the incoming URI into the app cache while the grant is valid, saves/shares files
   * MetraFileProvider.kt + res/xml/metra_share_paths.xml - lets the share sheet read working copies
   * MainActivity.kt  - hands intents to the bridge and exposes it to the WebView as window.MetraAndroid
@@ -18,6 +18,7 @@ import sys
 
 root = sys.argv[1] if len(sys.argv) > 1 else "src-tauri/gen/android"
 MARK = "metra-intents"
+MARK_MULTI = "metra-multi"  # 0.6.0: separate marker so projects patched by 0.5.x get the new filter too
 
 
 def warn(msg):
@@ -78,6 +79,25 @@ if MARK not in mf:
     mf = mf[:j] + filters + "        " + mf[j:k] + provider + "    " + mf[k:]
     open(manifest_path, "w", encoding="utf-8").write(mf)
     print("patched AndroidManifest.xml")
+
+mf = open(manifest_path, encoding="utf-8").read()
+if MARK_MULTI not in mf:
+    multi = f"""
+            <!-- {MARK_MULTI} -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+"""
+    i = mf.find("MainActivity")
+    j = mf.find("</activity>", i if i >= 0 else 0)
+    if i < 0 or j < 0:
+        warn("unexpected AndroidManifest.xml layout")
+    mf = mf[:j] + multi + "        " + mf[j:]
+    open(manifest_path, "w", encoding="utf-8").write(mf)
+    print("added SEND_MULTIPLE intent filter")
 
 mf = open(manifest_path, encoding="utf-8").read()
 if "ACCESS_NETWORK_STATE" not in mf:
@@ -167,27 +187,49 @@ class MetraBridge(private val activity: Activity) {
         w.postDelayed(netPing, 400) // coalesce bursts of capability updates
     }
 
-    /** Open with / Share to Metra: copy the incoming stream into the cache while the URI grant is still valid. */
+    /**
+     * Open with / Share to Metra: copy the incoming stream(s) into the cache while the URI grants are still valid.
+     * VIEW, SEND (one file) and SEND_MULTIPLE (several files) all end up as the same JSON for the page.
+     */
     fun handle(intent: Intent?) {
         if (intent == null) return
-        val uri: Uri? = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> streamExtra(intent)
-            else -> null
-        }
-        if (uri == null) return
+        val uris: List<Uri> = when (intent.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(streamExtra(intent))
+            Intent.ACTION_SEND_MULTIPLE -> streamList(intent)
+            else -> emptyList()
+        }.distinctBy { it.toString() }.take(500)
+        if (uris.isEmpty()) return
         state = "pending"
         ready = null
         Thread {
             try {
                 val dir = File(activity.cacheDir, "incoming")
+                dir.deleteRecursively()
                 dir.mkdirs()
-                dir.listFiles()?.forEach { it.delete() }
-                val name = safeName(displayName(uri))
-                val out = File(dir, name)
-                val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException("no stream")
-                input.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-                ready = JSONObject().put("path", out.absolutePath).put("name", name).toString()
+                val files = JSONArray()
+                var skipped = 0
+                uris.forEachIndexed { i, uri ->
+                    val sub = File(dir, i.toString()) // one folder per file: equal display names never overwrite each other
+                    try {
+                        sub.mkdirs()
+                        val name = safeName(displayName(uri))
+                        val out = File(sub, name)
+                        val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException("no stream")
+                        input.use { inp -> out.outputStream().use { o -> inp.copyTo(o) } }
+                        files.put(JSONObject().put("path", out.absolutePath).put("name", name))
+                    } catch (e: Exception) {
+                        sub.deleteRecursively()
+                        skipped++
+                    }
+                }
+                val first = if (files.length() > 0) files.getJSONObject(0) else null
+                ready = JSONObject()
+                    .put("path", first?.getString("path") ?: "")
+                    .put("name", first?.getString("name") ?: "")
+                    .put("files", files)
+                    .put("skipped", skipped)
+                    .toString()
                 state = "ready"
             } catch (e: Exception) {
                 ready = null
@@ -200,6 +242,17 @@ class MetraBridge(private val activity: Activity) {
     private fun streamExtra(i: Intent): Uri? =
         if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else i.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+
+    /** ACTION_SEND_MULTIPLE: EXTRA_STREAM is an ArrayList<Uri>; some senders only fill ClipData, so fall back to it. */
+    @Suppress("DEPRECATION")
+    private fun streamList(i: Intent): List<Uri> {
+        val extra: ArrayList<Uri>? =
+            if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+        if (!extra.isNullOrEmpty()) return extra.filterNotNull()
+        val clip = i.clipData ?: return emptyList()
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+    }
 
     private fun displayName(uri: Uri): String {
         var name: String? = null
@@ -221,7 +274,7 @@ class MetraBridge(private val activity: Activity) {
         return if (s.isEmpty()) "shared" else s
     }
 
-    /** "" = nothing, "pending" = still copying, otherwise JSON {"path","name"}. */
+    /** "" = nothing, "pending" = still copying, otherwise JSON {"path","name","files":[{"path","name"}],"skipped":n}. */
     @JavascriptInterface
     fun takeIncoming(): String {
         return when (state) {

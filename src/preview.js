@@ -82,6 +82,7 @@ const cmds = {
     return inspectOf(f);
   },
   async cmd_read_preview() { return new ArrayBuffer(0); }, // mock files have no embedded RAW preview
+  async cmd_peek_clear() { return null; },
   async cmd_read_cover({ path }) { const c = files.get(path).cover; return c ? c.slice(0) : new ArrayBuffer(0); },
   async cmd_read_source({ source }) { return images.get(source).slice(0); },
   async cmd_save_raw_tags({ path, tags }) { const f = files.get(path); if (f.kind === "mp3") f.raw = tags; else f.text = [...f.text.filter(([k]) => ["Title", "Author", "Copyright", "Comment"].includes(k)), ...tags]; return inspectOf(f); },

@@ -129,6 +129,65 @@ pub fn batch_apply_one(path: &Path, edits: &[(String, String)]) -> Result<String
     Ok(String::new())
 }
 
+/// 0.6.0 "Keep when cleaning": field keys protected by each keep group (GPS is handled through `info.gps`).
+pub fn keep_keys(groups: &[String]) -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = Vec::new();
+    for g in groups {
+        let k: &[&'static str] = match g.as_str() {
+            "gps" => &["Latitude", "Longitude", "Altitude"],
+            "serial" => &["Camera serial number"],
+            "date" => &["Date taken", "Date acquired", "Media created", "Year"],
+            "camera" => &["Camera maker", "Camera model", "Lens maker", "Lens model", "F-stop", "Exposure time", "ISO speed", "Exposure bias", "Focal length", "35mm focal length", "Max aperture"],
+            "copyright" => &["Copyright", "Authors", "Artist"],
+            "rating" => &["Rating", "RatingPercent", "Tags"],
+            _ => &[],
+        };
+        v.extend_from_slice(k);
+    }
+    v
+}
+
+/// Removes all metadata except the kept groups: the kept values are read first, everything is stripped, then the
+/// kept values are written back. Returns a note (empty when everything kept survived) naming what could not be restored.
+pub fn clear_keep(path: &Path, keep: &[String]) -> Result<String, String> {
+    let wanted = keep_keys(keep);
+    if wanted.is_empty() { clear_all(path, false)?; return Ok(String::new()); }
+    let fmt = detect_format(path)?;
+    if !can_clear(&fmt) { return Err(format!("Removing all metadata is not supported for {fmt}")); }
+    let info = inspect_file(&path.to_string_lossy())?;
+    let is_gps = |k: &str| matches!(k, "Latitude" | "Longitude" | "Altitude");
+    let mut saved: Vec<(String, String)> = info.fields.iter()
+        .filter(|f| f.editable && !f.value.trim().is_empty() && wanted.contains(&f.key.as_str()) && !is_gps(&f.key))
+        .map(|f| (f.key.clone(), f.value.clone()))
+        .collect();
+    if wanted.contains(&"Latitude") {
+        if let Some(g) = &info.gps {
+            saved.push(("Latitude".into(), format!("{:.6}", g.lat)));
+            saved.push(("Longitude".into(), format!("{:.6}", g.lon)));
+            if let Some(a) = g.altitude { saved.push(("Altitude".into(), format!("{a:.2}"))); }
+        }
+    }
+    clear_all(path, false)?;
+    if saved.is_empty() || save_metadata(path, &saved, false).is_ok() { return Ok(String::new()); }
+    // One bad value must not drop the rest: retry field by field and report what was lost.
+    let lost: Vec<String> = saved.iter()
+        .filter(|kv| save_metadata(path, std::slice::from_ref(kv), false).is_err())
+        .map(|kv| kv.0.clone())
+        .collect();
+    Ok(if lost.is_empty() { String::new() } else { format!("Could not keep: {}", lost.join(", ")) })
+}
+
+/// One batch step: optional "clear except keep", then the typed / preset fields. Without `clear` this is `batch_apply_one`.
+pub fn batch_process_one(path: &Path, edits: &[(String, String)], clear: bool, keep: &[String]) -> Result<String, String> {
+    if !clear { return batch_apply_one(path, edits); }
+    let mut note = clear_keep(path, keep)?;
+    if edits.iter().any(|(_, v)| !v.trim().is_empty()) {
+        let m = batch_apply_one(path, edits)?;
+        if !m.is_empty() { if !note.is_empty() { note.push_str("; "); } note.push_str(&m); }
+    }
+    Ok(note)
+}
+
 /// XMP sidecar text (`name.xmp`) built from the file's current values: the safe companion for RAW files.
 pub fn xmp_sidecar(path: &Path) -> Result<String, String> {
     let info = inspect_file(&path.to_string_lossy())?;

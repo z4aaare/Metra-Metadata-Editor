@@ -2,6 +2,17 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.6.0] - 2026-12-22
+
+Smart Batch & Multi-File Flow. `versionCode` 6000, `identifier` (`dev.metra.editor`) unchanged.
+
+### Added
+- **Multi-file Share opens Batch.** `ACTION_SEND_MULTIPLE` intent filter (image/*, audio/*) added by `scripts/patch_android.py`. The bridge reads `EXTRA_STREAM` as a URI list (falls back to `ClipData`), removes duplicate URIs, copies each file to its own `incoming/<n>/` folder and reports unreadable ones. One shared file still opens **Details**; two or more switch to **Batch** and fill the queue. `ACTION_VIEW` and single `ACTION_SEND` are unchanged.
+- **Batch preview.** In the Batch queue, tap a file name to open it in the Lightbox, tap **×** (now a 44 dp target) to remove it. The preview shows the full file name, format, size, date, camera / artist and **GPS: Yes / None**, uses the image / RAW preview or the cover art (otherwise a format tile), has **Prev / Next** and **Remove from Batch**, and revokes the image `blob:` URL on every file change and on close. New commands `cmd_peek_import` / `cmd_peek_clear` (one scratch copy in `work/pv`).
+- **Keep when cleaning.** New **Remove all metadata** mode in Batch with keep toggles for Location, Camera / lens serial, Date, Camera & lens info, Copyright / Author / Artist and Rating & tags. Enforced in Rust (`write::clear_keep`, used by `cmd_batch_apply` through the new optional `clear` / `keep` arguments): values are read, everything is stripped, kept values are written back; one value that cannot be restored is reported, never silently dropped. A live one-line summary sits above **Apply**.
+- **Batch output as `.zip`.** Choose *Separate files* (default) or *Save as .zip* (`Metra-batch-YYYYMMDD-HHMM.zip`, flat, no sub-folders). New `cmd_batch_zip` streams entries from disk into a temporary archive inside the working folder (no archive in RAM), sanitises names, adds `_2`, `_3` to duplicates and keeps the right extensions, then saves it as `application/zip` through `saveToDownloads` (or the save dialog on desktop). New crate `zip` with `default-features = false` (Stored only; no deflate, bzip2, zstd or aes).
+- English and Indonesian strings for all of the above; Rust tests in `metadata/tests_060.rs`.
+
 ## [0.5.2] - 2026-12-21
 
 ### Improved

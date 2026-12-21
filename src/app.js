@@ -74,6 +74,7 @@ function hideNow() {
   setModalOpen(false);
   overlay = null;
   if (closed === "sheet-presets") renderBatchPresets();
+  if (closed === "lightbox" && PV.i >= 0) pvClose();
 }
 function showOverlay(id) {
   if (overlay) { hideNow(); history.replaceState({ o: id }, ""); } else history.pushState({ o: id }, "");
@@ -511,6 +512,7 @@ function lbZoomAt(nextS, cx, cy) {
 const lbCenter = () => { const r = $("lb-stage").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 $("preview").addEventListener("click", () => {
   if (!S.full) return;
+  $("lightbox").classList.remove("lb-batch", "lb-noimg"); $("lb-panel").hidden = true; $("lb-tile").hidden = true; $("lb-img").hidden = false;
   $("lb-img").src = S.full; LB.s = 1; lbApply(); showOverlay("lightbox");
 });
 $("lb-close").addEventListener("click", closeOverlay);
@@ -868,16 +870,44 @@ $("raw-rows").addEventListener("click", (e) => {
 });
 
 /* ---------- batch edit (middle tab of the dock) ---------- */
-const B = { files: [], preset: null };
+const B = { files: [], preset: null, clear: false, keep: new Set(), out: "files" };
+const KEEPS = ["gps", "serial", "date", "camera", "copyright", "rating"];
 const baseName = (p) => { const raw = String(p).split(/[\\/]/).pop().split("%2F").pop(); try { return decodeURIComponent(raw); } catch { return raw; } };
 const MIME = { "JPEG Image": "image/jpeg", "PNG Image": "image/png", "MP3 Audio": "audio/mpeg", "M4A Audio": "audio/mp4", "FLAC Audio": "audio/flac", "Opus Audio": "audio/opus", "Ogg Vorbis Audio": "audio/ogg", "WAV Audio": "audio/wav", "AIFF Audio": "audio/aiff", "AAC Audio": "audio/aac", "WMA Audio": "audio/x-ms-wma", "MP4 Video": "video/mp4", "M4V Video": "video/x-m4v", "QuickTime Video": "video/quicktime", "3GP Video": "video/3gpp", "AVI Video": "video/x-msvideo", "WMV Video": "video/x-ms-wmv", "ASF Media": "video/x-ms-asf", "PDF Document": "application/pdf", "GIF Image": "image/gif", "WebP Image": "image/webp", "TIFF / RAW Image": "image/tiff", "HEIC Image": "image/heic", "AVIF Image": "image/avif", "JPEG XL Image": "image/jxl" };
 const mimeFor = (format) => MIME[format] || ""; // "" lets the Android bridge guess from the file name
+function batchZipName() {
+  const d = new Date(), z = (n) => String(n).padStart(2, "0");
+  return `Metra-batch-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.zip`;
+}
+/** One live line above the button: what will happen -> where it goes. */
+function batchSummary() {
+  const over = $("batch-over").checked && !isAndroid && B.out !== "zip";
+  const dest = B.out === "zip" ? t("batch.out.zip.s") : over ? t("batch.out.over.s") : t("batch.out.files.s");
+  const edits = batchEdits();
+  const p = B.preset ? loadPresets().find((x) => x.id === B.preset) : null;
+  const fieldsOnly = edits.length && !p ? t("batch.sum.fields") : "";
+  let what;
+  if (B.clear) {
+    const k = KEEPS.filter((x) => B.keep.has(x)).map((x) => t(`keep.${x}.s`));
+    what = (k.length ? t("batch.sum.keep", { list: k.join(", ") }) : t("batch.sum.clearall")) + (edits.length ? t("batch.sum.then") : "");
+  } else what = p ? t("batch.sum.preset", { name: p.name }) : fieldsOnly || t("batch.sum.none");
+  return `${what} → ${dest}`;
+}
 function updateBatchUi() {
   $("batch-count").textContent = B.files.length ? plural("batch.count", B.files.length) : "";
   $("batch-chips").hidden = !B.files.length;
-  $("batch-chips").innerHTML = B.files.map((f, i) => `<span class="bchip"><b>${esc(baseName(f))}</b><button type="button" data-rm="${i}" aria-label="${esc(t("batch.remove"))}">×</button></span>`).join("");
+  // name = preview, × = remove (separate, roomy touch targets)
+  $("batch-chips").innerHTML = B.files.map((f, i) => `<span class="bchip"><button type="button" class="bname" data-pv="${i}" aria-label="${esc(t("batch.preview"))}: ${esc(baseName(f))}">${esc(baseName(f))}</button><button type="button" class="bx" data-rm="${i}" aria-label="${esc(t("batch.remove"))}">×</button></span>`).join("");
+  $("batch-clear").checked = B.clear;
+  $("batch-keep").hidden = !B.clear;
+  $$("[data-keep]").forEach((c) => { c.checked = B.keep.has(c.dataset.keep); });
+  $$("#batch-out-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.o === B.out); b.setAttribute("aria-pressed", b.dataset.o === B.out); });
+  $("batch-over").disabled = B.out === "zip";
+  if (B.out === "zip") $("batch-over").checked = false;
+  $("batch-sum").textContent = batchSummary();
   $("batch-run").disabled = !B.files.length;
-  $("batch-run").textContent = $("batch-over").checked ? t("batch.applyover") : B.preset ? t("batch.applypreset") : t("batch.apply");
+  const over = $("batch-over").checked && !isAndroid;
+  $("batch-run").textContent = over ? t("batch.applyover") : B.out === "zip" ? t("batch.applyzip") : B.preset ? t("batch.applypreset") : t("batch.apply");
 }
 /** Preset picker of the Batch tab: tap a preset to apply it to every chosen file (typed fields override it). */
 function renderBatchPresets() {
@@ -908,18 +938,128 @@ $("batch-over-row").hidden = isAndroid;
 $("batch-over").addEventListener("change", updateBatchUi);
 $("batch-chips").addEventListener("click", (e) => {
   const x = e.target.closest("[data-rm]");
-  if (!x) return;
-  B.files.splice(Number(x.dataset.rm), 1);
-  updateBatchUi();
+  if (x) { B.files.splice(Number(x.dataset.rm), 1); updateBatchUi(); return; }
+  const v = e.target.closest("[data-pv]");
+  if (v) openBatchPreview(Number(v.dataset.pv));
 });
+/** Adds files to the queue: duplicates are skipped, 500 at most. Returns the number of duplicates skipped. */
+function addBatchFiles(list) {
+  const have = new Set(B.files);
+  let dup = 0, full = false;
+  for (const f of list) {
+    if (have.has(f)) { dup++; continue; }
+    if (B.files.length >= 500) { full = true; break; }
+    have.add(f); B.files.push(f);
+  }
+  updateBatchUi();
+  if (full) toast(t("batch.full"), "err");
+  return dup;
+}
 $("batch-pick").addEventListener("click", async () => {
   try {
     const r = await backend.pickMany();
     if (!r || (Array.isArray(r) && !r.length)) return;
-    const add = Array.isArray(r) ? r : [r];
-    B.files = [...new Set([...B.files, ...add])].slice(0, 500);
-    updateBatchUi();
+    const dup = addBatchFiles(Array.isArray(r) ? r : [r]);
+    if (dup) toast(t("batch.dupes", { n: dup }));
   } catch (e) { fail(e); }
+});
+$("batch-clear").addEventListener("change", (e) => { B.clear = e.target.checked; updateBatchUi(); });
+$("batch-keep").addEventListener("change", (e) => {
+  const c = e.target.closest("[data-keep]"); if (!c) return;
+  if (c.checked) B.keep.add(c.dataset.keep); else B.keep.delete(c.dataset.keep);
+  updateBatchUi();
+});
+$("batch-out-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { B.out = b.dataset.o; updateBatchUi(); } });
+$("batch-fields").addEventListener("input", () => { $("batch-sum").textContent = batchSummary(); });
+
+/* ---------- batch preview: the existing Lightbox, one queued file at a time ----------
+   Rust copies the queued file to work/pv (replacing the previous one); the usual read commands then serve it. */
+const PV = { i: -1, tok: 0, url: null };
+function pvRevoke() {
+  if (PV.url) { URL.revokeObjectURL(PV.url); PV.url = null; }
+  $("lb-img").removeAttribute("src");
+}
+function pvClose() {
+  PV.tok++; PV.i = -1; pvRevoke();
+  $("lightbox").classList.remove("lb-batch", "lb-noimg");
+  $("lb-panel").hidden = true; $("lb-tile").hidden = true; $("lb-img").hidden = false;
+  backend.invoke("cmd_peek_clear").catch(() => {});
+}
+const pvSize = () => { $("lightbox").style.setProperty("--lb-panel", `${$("lb-panel").offsetHeight + 24}px`); };
+function pvTile(info, i) {
+  const p = info && info.properties, name = baseName(B.files[i]);
+  const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(name) || [])[1] || (p && EXT[p.detected_format]) || "FILE";
+  const kind = (info && info.media) || "other";
+  $("lb-tile").innerHTML = `<b>${esc(ext.toUpperCase())}</b><span>${esc(t(`lb.kind.${["image", "audio", "video"].includes(kind) ? kind : "other"}`))}</span>`;
+  $("lb-img").hidden = true; $("lb-tile").hidden = false;
+  $("lightbox").classList.add("lb-noimg");
+}
+function pvMeta(info) {
+  const p = info.properties, f = (k) => (info.fields.find((x) => x.key === k) || {}).value || "";
+  const date = f("Date taken") || f("Media created") || f("Date acquired") || (p.created_iso ? p.created_iso.replace("T", " ").slice(0, 19) : "");
+  const cam = [f("Camera maker"), f("Camera model")].filter(Boolean).join(" ");
+  const art = f("Artist") || f("Authors");
+  const row = (k, v) => `<div>${esc(k)}: <b>${esc(v)}</b></div>`;
+  return `<div><b>${esc(p.detected_format)}</b> · ${esc(formatBytes(p.size_bytes))}</div>`
+    + row(t("lb.date"), date || "—")
+    + (cam ? row(t("lb.camera"), cam) : "") + (art ? row(t("lb.artist"), art) : "")
+    + row(t("lb.gps"), info.gps ? t("lb.gps.yes") : t("lb.gps.no"));
+}
+async function pvImage(info, path, tok, i) {
+  const mime = info.properties.mime_type, fmt = info.properties.detected_format, kind = info.media;
+  const rawLike = fmt === "TIFF / RAW Image" || fmt.startsWith("RAW (");
+  let buf = null, type = mime;
+  if (rawLike) buf = await backend.invoke("cmd_read_preview", { path });
+  else if (/^image\/(jpeg|png|gif|webp)$/.test(mime)) buf = await backend.invoke("cmd_read_bytes", { path, maxBytes: 25e6 });
+  else if (kind === "audio" || kind === "video") { try { buf = await backend.invoke("cmd_read_cover", { path }); } catch { buf = null; } }
+  if (tok !== PV.tok) return;
+  if (!buf || !buf.byteLength) return pvTile(info, i);
+  if (rawLike || kind === "audio" || kind === "video") type = sniff(buf);
+  const url = URL.createObjectURL(new Blob([buf], { type }));
+  PV.url = url; // a newer call revokes it through pvRevoke()
+  const im = $("lb-img");
+  im.src = url;
+  try { await im.decode(); } catch { if (tok === PV.tok) pvTile(info, i); return; }
+  if (tok !== PV.tok) return;
+  $("lb-tile").hidden = true; im.hidden = false;
+  $("lightbox").classList.remove("lb-noimg");
+  LB.s = 1; lbApply();
+}
+async function openBatchPreview(i) {
+  if (i < 0 || i >= B.files.length) return;
+  const tok = ++PV.tok, first = PV.i < 0;
+  PV.i = i;
+  pvRevoke(); // every move to another file releases the previous image
+  const lb = $("lightbox");
+  lb.classList.add("lb-batch"); lb.classList.remove("lb-noimg");
+  $("lb-img").hidden = true; $("lb-tile").hidden = true;
+  $("lb-name").textContent = baseName(B.files[i]);
+  $("lb-meta").innerHTML = `<div>${i + 1} / ${B.files.length}</div><div>${esc(t("lb.loading"))}</div>`;
+  $("lb-prev").disabled = i === 0; $("lb-next").disabled = i === B.files.length - 1;
+  $("lb-panel").hidden = false; pvSize();
+  if (first) showOverlay("lightbox");
+  try {
+    const imp = await backend.invoke("cmd_peek_import", { source: B.files[i] });
+    if (tok !== PV.tok) return;
+    const info = await backend.invoke("cmd_inspect_file", { path: imp.path });
+    if (tok !== PV.tok) return;
+    $("lb-meta").innerHTML = `<div>${i + 1} / ${B.files.length}</div>${pvMeta(info)}`;
+    pvSize();
+    await pvImage(info, imp.path, tok, i);
+  } catch (e) {
+    if (tok !== PV.tok) return;
+    $("lb-meta").innerHTML = `<div>${i + 1} / ${B.files.length}</div><div>${esc(t("lb.unreadable"))}</div>`;
+    pvTile(null, i); pvSize();
+  }
+}
+$("lb-prev").addEventListener("click", () => openBatchPreview(PV.i - 1));
+$("lb-next").addEventListener("click", () => openBatchPreview(PV.i + 1));
+$("lb-del").addEventListener("click", () => {
+  if (PV.i < 0) return;
+  B.files.splice(PV.i, 1);
+  updateBatchUi();
+  toast(t("batch.removed"));
+  if (!B.files.length) closeOverlay(); else openBatchPreview(Math.min(PV.i, B.files.length - 1));
 });
 // Adds the extension when the source name has none (same rule as suggestName), then appends _edited.
 function outName(name, format) {
@@ -931,7 +1071,7 @@ function outName(name, format) {
 const joinPath = (d, n) => `${d}${/\\/.test(d) ? "\\" : "/"}${n}`;
 $("batch-run").addEventListener("click", () => {
   const edits = batchEdits();
-  if (!edits.length) return toast(t("batch.nothing"), "err");
+  if (!edits.length && !B.clear) return toast(t("batch.nothing"), "err");
   // Importing the batch replaces the working folder, so an open file (and its unsaved edits) has to go first.
   guarded(async () => {
     if (S.info) { resetFile(); S.tab = "batch"; showTab(); }
@@ -939,20 +1079,41 @@ $("batch-run").addEventListener("click", () => {
   });
 });
 async function runBatch(edits) {
-  const over = $("batch-over").checked && !isAndroid;
+  const zip = B.out === "zip";
+  const over = $("batch-over").checked && !isAndroid && !zip;
   try {
-    let dir = null;
-    if (!over && !AB()) { dir = await backend.pickDir(); if (!dir) return; }
+    let dir = null, zipDest = null;
+    const zipName = batchZipName();
+    if (zip) { if (!AB()) { zipDest = await backend.pickSave(zipName); if (!zipDest) return; } }
+    else if (!over && !AB()) { dir = await backend.pickDir(); if (!dir) return; }
     const lines = [];
     let okCount = 0, total = B.files.length;
     await busy(async () => {
       const imps = await backend.invoke("cmd_batch_import", { sources: B.files });
-      const res = await backend.invoke("cmd_batch_apply", { paths: imps.map((i) => i.path), edits });
+      const res = await backend.invoke("cmd_batch_apply", { paths: imps.map((i) => i.path), edits, clear: B.clear, keep: [...B.keep] });
       const good = [];
       res.forEach((r, i) => { if (r.ok) good.push({ ...r, source: B.files[i] }); else lines.push([r.name, r.message, false]); });
       const shareLater = [];
       const label = $("busy").querySelector("span");
-      for (let i = 0; i < good.length; i++) {
+      if (zip) {
+        // The archive is written by Rust straight to disk (streamed), then saved once like any other file.
+        if (good.length) {
+          label.textContent = t("batch.zipping");
+          try {
+            const zp = await backend.invoke("cmd_batch_zip", { items: good.map((g) => ({ path: g.path, name: outName(g.name, g.format) })), zipName });
+            if (AB() && AB().saveToDownloads) {
+              if (!AB().saveToDownloads(zp, zipName, "application/zip")) {
+                if (!AB().shareMany) throw new Error(t("batch.failed"));
+                shareLater.push(zp); // Android < 10
+              }
+            } else if (zipDest) await backend.invoke("cmd_export_file", { workPath: zp, dest: zipDest, makeBackup: false });
+            else throw new Error(t("batch.failed"));
+            okCount = good.length;
+            good.forEach((g) => lines.push([g.name, g.message || "✓", true]));
+            lines.push([zipName, t("batch.zipok", { n: good.length }), true]);
+          } catch (e) { lines.push([zipName, String((e && e.message) || e), false]); }
+        }
+      } else for (let i = 0; i < good.length; i++) {
         const g = good[i], target = outName(g.name, g.format);
         label.textContent = t("batch.running", { i: i + 1, n: good.length });
         try {
@@ -992,9 +1153,24 @@ async function checkIncoming() {
     while (r === "pending" && n++ < 200) { await sleep(300); r = b.takeIncoming(); }
     if (!r || r === "pending") return false;
     const o = JSON.parse(r);
-    if (!o.path) return false;
+    const list = Array.isArray(o.files) && o.files.length ? o.files.map((f) => f.path) : o.path ? [o.path] : [];
+    if (!list.length && !o.skipped) return false;
     if (overlay) closeOverlay();
-    guarded(async () => { try { await openSource(o.path, true); setTab("details"); } catch (e) { fail(e); } });
+    // The bridge empties its incoming folder on every share, so queue entries from an earlier share are gone.
+    B.files = B.files.filter((f) => !/[\\/]incoming[\\/]/.test(f));
+    if (o.skipped) toast(t("batch.skipped", { n: o.skipped }), "err");
+    if (!list.length) return true;
+    if (list.length === 1) {
+      guarded(async () => { try { await openSource(list[0], true); setTab("details"); } catch (e) { fail(e); } });
+    } else {
+      // 2+ files shared to Metra: straight into Batch
+      guarded(async () => {
+        if (S.info) resetFile();
+        const dup = addBatchFiles(list);
+        setTab("batch");
+        if (!o.skipped) toast(dup ? t("batch.dupes", { n: dup }) : t("batch.incoming", { n: list.length }));
+      });
+    }
     return true;
   } catch (e) { fail(e); return false; } finally { incomingBusy = false; }
 }

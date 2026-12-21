@@ -1,5 +1,6 @@
 pub mod asf_avi;
 pub mod audio_meta;
+pub mod batch_zip;
 pub mod exif_write;
 pub mod fs_attrs;
 pub mod image_meta;
@@ -23,6 +24,8 @@ mod tests_041;
 mod tests_042;
 #[cfg(test)]
 mod tests_050;
+#[cfg(test)]
+mod tests_060;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

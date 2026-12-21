@@ -64,6 +64,18 @@ const EN = {
   "presets.all": "All", "presets.cat.Image": "Image", "presets.cat.Audio": "Audio", "presets.cat.Video": "Video", "presets.cat.Document": "Document", "presets.cat": "Applies to", "presets.manage": "Manage presets",
   "presets.pin": "Pin preset", "presets.unpin": "Unpin preset", "presets.pinned": "Pinned", "presets.batch": "Preset", "presets.batchnote": "Tap a preset to apply it to every file below. Fields you type here override it.", "presets.available": "Available presets",
   "presets.batchnone": "No preset", "presets.batchsel": "Preset “{name}” · {values}", "batch.applypreset": "Apply preset & save copies",
+  "batch.preview": "Preview", "batch.prev": "‹ Prev", "batch.next": "Next ›", "batch.delete": "Remove from Batch", "batch.removed": "Removed from Batch",
+  "lb.loading": "Loading preview…", "lb.unreadable": "This file can't be previewed.", "lb.date": "Date", "lb.camera": "Camera", "lb.artist": "Artist",
+  "lb.gps": "GPS", "lb.gps.yes": "Yes", "lb.gps.no": "None", "lb.kind.audio": "Audio", "lb.kind.video": "Video", "lb.kind.image": "Image", "lb.kind.other": "File",
+  "batch.clear": "Remove all metadata", "batch.clearnote": "Strips every tag from each copy first. Anything you fill in above is applied afterwards.",
+  "batch.keep": "Keep when cleaning", "keep.gps": "Location (GPS)", "keep.serial": "Camera & lens serial number", "keep.date": "Date taken / created",
+  "keep.camera": "Camera & lens info", "keep.copyright": "Copyright / Author / Artist", "keep.rating": "Rating & tags",
+  "keep.gps.s": "GPS", "keep.serial.s": "Serial number", "keep.date.s": "Date", "keep.camera.s": "Camera", "keep.copyright.s": "Copyright", "keep.rating.s": "Rating & tags",
+  "batch.out": "Output", "batch.out.files": "Separate files", "batch.out.zip": "Save as .zip", "batch.out.files.s": "Separate files", "batch.out.zip.s": "Save to ZIP", "batch.out.over.s": "Overwrite originals",
+  "batch.sum.keep": "Remove all except: {list}", "batch.sum.clearall": "Remove all metadata", "batch.sum.preset": "Apply preset “{name}”", "batch.sum.fields": "Apply the filled-in fields",
+  "batch.sum.none": "Fill in a field or pick a preset", "batch.sum.then": " + your fields",
+  "batch.applyzip": "Apply & save .zip", "batch.zipping": "Creating .zip…", "batch.zipok": "{n} file(s) in the .zip",
+  "batch.skipped": "{n} file(s) couldn't be read and were skipped", "batch.dupes": "{n} duplicate file(s) skipped", "batch.incoming": "{n} shared files added to Batch", "batch.full": "Batch is full (500 files)",
 };
 const ID = {
   "app.subtitle": "Editor metadata", "app.close": "Tutup file", "app.open": "Buka file", "app.settings": "Pengaturan", "app.save": "Simpan",
@@ -138,6 +150,18 @@ const ID = {
   "presets.all": "Semua", "presets.cat.Image": "Gambar", "presets.cat.Audio": "Audio", "presets.cat.Video": "Video", "presets.cat.Document": "Dokumen", "presets.cat": "Berlaku untuk", "presets.manage": "Kelola preset",
   "presets.pin": "Sematkan preset", "presets.unpin": "Lepas sematan preset", "presets.pinned": "Disematkan", "presets.batch": "Preset", "presets.batchnote": "Ketuk preset untuk menerapkannya ke semua file di bawah. Kolom yang Anda isi di sini menimpanya.", "presets.available": "Preset tersedia",
   "presets.batchnone": "Tanpa preset", "presets.batchsel": "Preset “{name}” · {values}", "batch.applypreset": "Terapkan preset & simpan salinan",
+  "batch.preview": "Pratinjau", "batch.prev": "‹ Sebelumnya", "batch.next": "Berikutnya ›", "batch.delete": "Hapus dari Batch", "batch.removed": "Dihapus dari Batch",
+  "lb.loading": "Memuat pratinjau…", "lb.unreadable": "File ini tidak bisa dipratinjau.", "lb.date": "Tanggal", "lb.camera": "Kamera", "lb.artist": "Artis",
+  "lb.gps": "GPS", "lb.gps.yes": "Ada", "lb.gps.no": "Tidak ada", "lb.kind.audio": "Audio", "lb.kind.video": "Video", "lb.kind.image": "Gambar", "lb.kind.other": "File",
+  "batch.clear": "Hapus semua metadata", "batch.clearnote": "Semua tag dihapus dari tiap salinan lebih dulu. Kolom yang Anda isi di atas diterapkan setelahnya.",
+  "batch.keep": "Pertahankan saat bersihkan", "keep.gps": "Lokasi (GPS)", "keep.serial": "Nomor seri kamera & lensa", "keep.date": "Tanggal ambil / dibuat",
+  "keep.camera": "Info kamera & lensa", "keep.copyright": "Hak cipta / Penulis / Artis", "keep.rating": "Rating & tag",
+  "keep.gps.s": "GPS", "keep.serial.s": "Nomor seri", "keep.date.s": "Tanggal", "keep.camera.s": "Kamera", "keep.copyright.s": "Hak cipta", "keep.rating.s": "Rating & tag",
+  "batch.out": "Hasil", "batch.out.files": "File terpisah", "batch.out.zip": "Simpan sebagai .zip", "batch.out.files.s": "File terpisah", "batch.out.zip.s": "Simpan ke ZIP", "batch.out.over.s": "Timpa file asli",
+  "batch.sum.keep": "Hapus semua kecuali: {list}", "batch.sum.clearall": "Hapus semua metadata", "batch.sum.preset": "Terapkan preset “{name}”", "batch.sum.fields": "Terapkan kolom yang diisi",
+  "batch.sum.none": "Isi kolom atau pilih preset", "batch.sum.then": " + kolom Anda",
+  "batch.applyzip": "Terapkan & simpan .zip", "batch.zipping": "Membuat .zip…", "batch.zipok": "{n} file di dalam .zip",
+  "batch.skipped": "{n} file tidak terbaca dan dilewati", "batch.dupes": "{n} file duplikat dilewati", "batch.incoming": "{n} file dari Bagikan ditambahkan ke Batch", "batch.full": "Batch penuh (500 file)",
 };
 const DICT = { en: EN, id: ID };
 let cur = "en";
