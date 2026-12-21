@@ -69,7 +69,7 @@ base64 -w0 metra.jks   # paste into the ANDROID_KEYSTORE_B64 secret
 
 Repo → Settings → Secrets → Actions: `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`. Never commit the `.jks`.
 
-Updates install **over the existing app** when the same key is used, the `identifier` stays `dev.metra.editor` and the version goes up (0.4.0 uses `versionCode` 4000, above 0.3.2's 3002). CI runs `cargo test` and prints the APK size on every build (target ≤ 12 MB, hard cap 15 MB).
+Updates install **over the existing app** when the same key is used, the `identifier` stays `dev.metra.editor` and the version goes up (0.5.0 uses `versionCode` 5000, above 0.4.2's 4002). CI runs `cargo test` and prints the APK size on every build (target ≤ 12 MB, hard cap 15 MB).
 
 ### Publish a release
 

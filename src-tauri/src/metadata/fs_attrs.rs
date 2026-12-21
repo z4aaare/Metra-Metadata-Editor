@@ -42,7 +42,7 @@ pub fn read_properties(path: &Path) -> Result<FileProperties, String> {
         .unwrap_or("")
         .to_string();
 
-    let mut header = [0u8; 32];
+    let mut header = [0u8; 64];
     let mut f = File::open(path).map_err(|e| format!("Could not open file: {e}"))?;
     let n = f.read(&mut header).map_err(|e| format!("Could not read header: {e}"))?;
     let slice = &header[..n];

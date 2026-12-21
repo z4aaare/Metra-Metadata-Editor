@@ -2,6 +2,30 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.5.0] - 2026-12-21
+
+Complete Media Engine, Raw Tag Editor and Smart Presets. `versionCode` 5000, `identifier` (`dev.metra.editor`) unchanged.
+
+### Added
+- **Audio engine on `lofty`** (replaces `id3`): read and write tags for **MP3, M4A / M4B / MP4 audio, AAC, FLAC, OGG Vorbis, Opus, WAV and AIFF**, with cover art read / replace / remove where the format has it (FLAC uses its own picture blocks). MP3 now also has **Conductor, Mood, Rating (`POPM`, 1-5 stars) and Tags**; other formats keep Conductor, Mood and Tags too. Unknown frames, atoms and tags survive every save (native tag is split / merged, never rebuilt). Duration, bitrate, sample rate and channels are shown read-only under *Audio*. Tag-only or truncated MP3 files can still be edited.
+- **MP4 / M4V / MOV / 3GP video**: common tags (Title, Subject, Comments, Authors, Copyright, Genre, Year, Program name), **Media created / modified** (patches `mvhd` in place) and **GPS** read / write / remove through the `©xyz` atom. *Remove location* and the `stripGps` queue work for video; when `moov` grows, every `stco` / `co64` chunk offset is shifted so playback stays intact. Duration and dimensions are shown read-only.
+- **WMA / WMV / ASF and AVI**: full read of the ASF content description, extended attributes, duration and creation date, and of the AVI `INFO` list and main header. Marked **Read-only** in the UI with a badge.
+- **Raw Tag Editor** (new *Raw* tab): add, edit and delete custom tags: `TXXX` (MP3 / WAV / AIFF / AAC), Vorbis comments (FLAC / OGG / Opus), freeform `----` atoms (M4A / MP4) and PNG `tEXt` / `iTXt` keys. New command `cmd_save_raw_tags` (limited to the working folder). Names are validated in Rust and everything shown is escaped with `esc()`.
+- **Smart Presets**: categories **All / Image / Audio / Video** (one list to extend for *Document* in 0.6.0), **pin / unpin** (pinned presets first, kept in `localStorage`), and a preset picker in the **Batch** tab that applies a preset to all chosen files at once (typed fields override it). Existing 0.4.x presets are migrated as *All*.
+- Uncompressed **8-bit RGB TIFF thumbnails** (`Compression = 1`, `Photometric = 2`, one or many strips) are used as RAW / DNG preview and converted to a small BMP, with no extra crate. This covers Android DNGs such as the Motorola Edge 60 Pro. RAW files without any preview now say **No embedded preview** (EN / ID).
+- Format names: MP4 / M4V / QuickTime / 3GP Video, M4A / AAC / Opus / Ogg Vorbis / WAV / AIFF Audio, WMA / WMV / ASF / AVI. File info reads 64 header bytes so Ogg codecs can be told apart.
+
+### Changed
+- `cmd_save_mp3_tags` and `cmd_strip_mp3_tags` keep their names but accept any writable audio format. PNG text chunks are edited in the *Raw* tab (the *Add text field* button in Details is gone). Categories now also list Audio, Video, Other attributes and Other frames after More. The bottom dock shows *Raw* only for formats that have raw tags.
+- Rust 1.89 or newer is required (`lofty` 0.26).
+
+### Experiments and polish
+- **Android scroll momentum reset** (`scripts/patch_android.py`): a `setOnTouchListener` in `onWebViewCreate` calls `flingScroll(0, 0)` on `ACTION_DOWN` and returns `false`. It is one isolated block with a comment; delete it to revert if it does not help on a real device (not testable in CI).
+- Removed the leftover `-webkit-overflow-scrolling:auto` from `.bchips`; the browser-preview mock camera is now "Metra Test Camera".
+
+### Tests
+- 0.5.0 tests for every audio format round trip, MP3 Conductor / Mood / POPM / cover, FLAC picture blocks, raw tags for TXXX / Vorbis / freeform / PNG, MP4 `mvhd` dates and `©xyz` with moov before and after `mdat` (chunk offsets re-checked), tag + location + raw combined, ASF and AVI parsing, and DNG RGB thumbnails (1, 3 and 6 strips, unsupported layouts, subsampling).
+
 ## [0.4.2] - 2026-12-20
 
 ### Fixed

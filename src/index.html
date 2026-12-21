@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.4.2" />
+  <meta name="app-version" content="0.5.0" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -50,6 +50,7 @@
     <!-- Details -->
     <section id="p-details" class="panel" hidden>
       <button class="card preview" id="preview" hidden data-i-aria="preview.view" aria-label="View full image"><img id="preview-img" alt="" decoding="async" /><span class="pill-hint" data-i="preview.zoom">Tap to zoom</span></button>
+      <p class="card note preview-none" id="preview-none" hidden role="status" data-i="preview.none">No embedded preview</p>
       <div class="card cover" id="cover" hidden>
         <div class="cover-art"><img id="cover-img" alt="Album cover" hidden /><span id="cover-empty">♪</span></div>
         <div class="cover-side">
@@ -71,7 +72,7 @@
         <div class="banner inline" id="gps-banner" hidden><span data-i="banner.gps">Location will be removed when you save.</span><button class="btn small" id="btn-gps-undo" data-i="undo">Undo</button></div>
       </div>
       <div class="card bar">
-        <div><h3 id="fmt-label" data-i="bar.details">Details</h3><p class="mono" id="fmt-sub"></p></div>
+        <div><h3 id="fmt-label" data-i="bar.details">Details</h3><p class="mono" id="fmt-sub"></p><span class="ro-pill" id="ro-badge" hidden data-i="ro.badge">Read-only</span></div>
         <div class="bar-actions">
           <button class="btn small" id="btn-presets" data-i="bar.presets">Presets</button>
           <button class="btn small" id="btn-sidecar" hidden data-i="bar.sidecar">XMP sidecar</button>
@@ -80,8 +81,19 @@
       </div>
       <div class="card banner" id="clear-banner" hidden><span data-i="banner.clear">All metadata will be removed when you save.</span><button class="btn small" id="btn-clear-undo" data-i="undo">Undo</button></div>
       <div id="groups"></div>
-      <button class="btn small ghost" id="btn-add-field" hidden data-i="details.add">+ Add text field</button>
       <p class="note" id="notes"></p>
+    </section>
+
+    <!-- Raw Tag Editor -->
+    <section id="p-raw" class="panel" hidden>
+      <div class="card">
+        <h3 data-i="raw.title">Raw Tag Editor</h3>
+        <p class="mono" id="raw-kind"></p>
+        <p class="note" data-i="raw.note"></p>
+        <div id="raw-rows"></div>
+        <p class="note" id="raw-empty" hidden data-i="raw.none">No custom tags yet.</p>
+        <button class="btn small" id="raw-add" data-i="raw.add">+ Add tag</button>
+      </div>
     </section>
 
     <!-- Batch -->
@@ -91,6 +103,13 @@
         <p class="note" data-i="batch.note"></p>
         <div class="row-head" style="margin-top:10px"><button class="btn small primary" id="batch-pick" data-i="batch.choose">Choose files</button><span class="note" id="batch-count"></span></div>
         <div class="bchips" id="batch-chips" hidden></div>
+      </div>
+      <div class="card" id="batch-presets">
+        <h3 data-i="presets.batch">Preset</h3>
+        <p class="note" data-i="presets.batchnote"></p>
+        <div class="pcats" id="batch-pcats"></div>
+        <div class="pchips" id="batch-pchips"></div>
+        <p class="note" id="batch-psel"></p>
       </div>
       <div class="card" id="batch-fields">
         <label class="field first"><span data-i="f.Authors">Authors</span><input class="in bf" data-k="Authors" /></label>
@@ -122,6 +141,7 @@
 
   <nav class="dock glass" id="dock" data-i-aria="tab.sections" aria-label="Sections">
     <button data-tab="details" class="on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg><span data-i="tab.details">Details</span></button>
+    <button data-tab="raw" id="dock-raw" hidden><svg viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span data-i="tab.raw">Raw</span></button>
     <button data-tab="batch"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg><span data-i="tab.batch">Batch</span></button>
     <button data-tab="info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span data-i="tab.info">Info</span></button>
   </nav>
@@ -147,9 +167,11 @@
   <div class="sheet glass" id="sheet-presets" role="dialog" aria-label="Presets">
     <i class="grab"></i><h2 data-i="presets.title">Presets</h2>
     <p class="note" data-i="presets.note">Empty fields never overwrite existing values. Only fields this file format can store are applied.</p>
+    <div class="pcats" id="preset-cats"></div>
     <div id="preset-list"></div>
     <details class="newp"><summary data-i="presets.new">New preset</summary>
       <input class="in" id="preset-name" data-i-ph="presets.name" placeholder="Preset name" />
+      <label class="field"><span data-i="presets.cat">Applies to</span><select class="in" id="preset-cat"></select></label>
       <div id="preset-fields"></div>
       <button class="btn primary block" id="preset-save" data-i="presets.save">Save preset</button>
     </details>

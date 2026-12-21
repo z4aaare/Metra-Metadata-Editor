@@ -291,7 +291,7 @@ fn cmd_save_mp3_tags(
     inspect_file(&target.to_string_lossy())
 }
 
-/// Embedded cover art of an MP3 (empty response when there is none).
+/// Embedded cover art of an audio file (empty response when there is none).
 #[tauri::command]
 fn cmd_read_cover(app: AppHandle, path: String) -> Result<Response, String> {
     let path = ensure_in_work_dir(&app, &path)?;
@@ -329,7 +329,7 @@ fn cmd_strip_mp3_tags(
 ) -> Result<FileInspection, String> {
     let path = ensure_in_work_dir(&app, &path)?;
     let target = resolve_save_target(&path, save_mode.as_deref().unwrap_or("replace"))?;
-    audio_meta::strip_mp3_tags(&target, make_backup)?;
+    audio_meta::strip_audio_tags(&target, make_backup)?;
     inspect_file(&target.to_string_lossy())
 }
 
@@ -347,6 +347,21 @@ fn cmd_save_metadata(
     let path = ensure_in_work_dir(&app, &path)?;
     let target = resolve_save_target(&path, save_mode.as_deref().unwrap_or("replace"))?;
     write::save_metadata(&target, &edits, make_backup)?;
+    inspect_file(&target.to_string_lossy())
+}
+
+/// Raw Tag Editor: replaces the custom tags (TXXX, Vorbis comments, freeform MP4 atoms, PNG text chunks) with `tags`.
+#[tauri::command]
+fn cmd_save_raw_tags(
+    app: AppHandle,
+    path: String,
+    tags: Vec<(String, String)>,
+    make_backup: bool,
+    save_mode: Option<String>,
+) -> Result<FileInspection, String> {
+    let path = ensure_in_work_dir(&app, &path)?;
+    let target = resolve_save_target(&path, save_mode.as_deref().unwrap_or("replace"))?;
+    write::save_raw_tags(&target, &tags, make_backup)?;
     inspect_file(&target.to_string_lossy())
 }
 
@@ -514,6 +529,7 @@ pub fn run() {
             cmd_strip_mp3_tags,
             cmd_create_sample_file,
             cmd_save_metadata,
+            cmd_save_raw_tags,
             cmd_strip_gps,
             cmd_clear_metadata,
             cmd_export_sidecar,

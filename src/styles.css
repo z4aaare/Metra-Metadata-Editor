@@ -144,7 +144,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
   animation:pop .35s var(--ease)}
 @keyframes pop{from{opacity:0;transform:translate(-50%,14px) scale(.9)}to{opacity:1;transform:translate(-50%,0)}}
 .fab:active:not(:disabled){transform:translateX(-50%) scale(.95)}
-.dock{position:fixed;z-index:20;left:50%;transform:translateX(-50%) translateZ(0);bottom:calc(env(safe-area-inset-bottom) + 12px);width:calc(100% - 24px);max-width:420px;border-radius:var(--r-pill);padding:6px;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.dock{position:fixed;z-index:20;left:50%;transform:translateX(-50%) translateZ(0);bottom:calc(env(safe-area-inset-bottom) + 12px);width:calc(100% - 24px);max-width:420px;border-radius:var(--r-pill);padding:6px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
 .dock button{min-height:56px;border-radius:var(--r-pill);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:var(--dim);transition:all .25s var(--ease)}
 .dock svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .dock button.on{color:var(--accent);background:var(--field);box-shadow:inset 0 1px 0 var(--hi),0 4px 12px var(--shadow)}
@@ -255,10 +255,25 @@ a {
 
 /* 0.4.1: queued "Remove location" banner, batch tab chips */
 .banner.inline{padding:8px 8px 8px 14px;border:1px solid var(--danger);border-radius:var(--r-field);background:transparent}
-.bchips{display:flex;flex-wrap:nowrap;gap:8px;margin-top:10px;padding-bottom:4px;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:auto;scroll-snap-type:x proximity;scrollbar-width:none;touch-action:pan-x pan-y}
+.bchips{display:flex;flex-wrap:nowrap;gap:8px;margin-top:10px;padding-bottom:4px;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;scroll-snap-type:x proximity;scrollbar-width:none;touch-action:pan-x pan-y}
 .bchips::-webkit-scrollbar{display:none}
 .bchip{flex:none;max-width:70%;display:inline-flex;align-items:center;gap:2px;min-height:36px;padding:0 4px 0 14px;border-radius:var(--r-pill);background:var(--field);border:1px solid var(--edge);scroll-snap-align:start;font-size:13px}
 .bchip b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bchip button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--dim);font-size:16px;line-height:1}
 .field.first{margin-top:0}
 #batch-over-row{margin-top:0;padding:var(--sp-2) var(--sp-4)}
+
+/* 0.5.0: Raw Tag Editor, preset categories + pins, read-only badge, "no preview" note */
+.rrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:8px;align-items:start;margin-bottom:8px}
+.rrow .in{width:100%;min-width:0}
+.rrow textarea.in{min-height:44px;resize:vertical;font:inherit}
+.pcats{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.pcat,.pchip{min-height:34px;padding:0 14px;border-radius:var(--r-pill);background:var(--field);border:1px solid var(--edge);font-size:13px;font-weight:600;color:var(--dim)}
+.pcat.on,.pchip.on{color:var(--accent);border-color:var(--accent)}
+.pchips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.preset .pin{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;color:var(--dim)}
+.preset .pin svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.preset .pin.on{color:var(--accent)}.preset .pin.on svg{fill:currentColor}
+.preset>div{flex:1}
+.ro-pill{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:var(--r-pill);border:1px solid var(--edge);background:var(--field);color:var(--dim);font-size:11px;font-weight:600}
+.preview-none{text-align:center}

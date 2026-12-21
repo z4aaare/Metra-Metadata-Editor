@@ -2,7 +2,7 @@
 
 ## Status after 0.4.0
 Done: format registry (field `kind` + canonical ids, unified `cmd_save_metadata`), PNG `eXIf`/XMP/`tEXt`, WebP `EXIF`/`XMP `, TIFF/DNG/RAW copy-on-write plus XMP sidecar, one-tap remove location, resume after kill, batch edit, Open with / Share to Metra, Indonesian, `cargo test` in CI.
-Next (0.5.0): audio through `lofty` (M4A, FLAC, OGG, Opus, WAV, AIFF, and possibly MP3), then MP4/MOV dates and PDF.
+0.5.0 shipped: audio through `lofty` (MP3, M4A, FLAC, OGG, Opus, WAV, AIFF, AAC), MP4/MOV tags, dates and GPS, read-only WMA/WMV/ASF/AVI, the Raw Tag Editor and categorized, pinnable presets. Next (0.6.0): Documents (DOCX / PDF / ODT), Recent Edit, Diff popup and Safe to Share.
 
 ### HEIC / AVIF / JPEG XL evaluation (0.4.0)
 - **Read** works: Metra parses the ISO-BMFF `meta` box (`iinf` + `iloc`) for the `Exif` and XMP items, and the JPEG XL `Exif` / `xml ` boxes.

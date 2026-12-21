@@ -1,10 +1,10 @@
 [package]
 name = "metra"
-version = "0.4.2"
+version = "0.5.0"
 description = "Metadata & hex editor for Android and desktop"
 authors = ["Metra"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.89"
 
 [lib]
 name = "metra_lib"
@@ -23,7 +23,9 @@ serde_json = "1"
 sha2 = "0.10"
 hex = "0.4"
 filetime = "0.2"
-id3 = "1"
+# 0.5.0: one tag engine for every audio format. Only the default-off build is used (no ID3v2 zlib frames),
+# which keeps the APK small; lofty has no other optional features we need.
+lofty = { version = "0.26", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 # Small & fast release binaries (this is what keeps the APK light).

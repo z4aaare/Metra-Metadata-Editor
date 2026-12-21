@@ -13,7 +13,7 @@ pub fn canonical_id(key: &str) -> &'static str {
         "Title" => "System.Title", "Subject" => "System.Subject", "Rating" => "System.Rating",
         "RatingPercent" => "System.SimpleRating", "Tags" => "System.Keywords", "Comments" => "System.Comment",
         "Authors" => "System.Author", "Copyright" => "System.Copyright", "Date taken" => "System.Photo.DateTaken",
-        "Date acquired" => "System.Photo.DateAcquired", "Program name" => "System.ApplicationName",
+        "Date acquired" => "System.Photo.DateAcquired", "Media created" => "System.Media.DateEncoded", "Media modified" => "System.DateModified", "Program name" => "System.ApplicationName",
         "Camera maker" => "System.Photo.CameraManufacturer", "Camera model" => "System.Photo.CameraModel",
         "F-stop" => "System.Photo.FNumber", "Exposure time" => "System.Photo.ExposureTime",
         "ISO speed" => "System.Photo.ISOSpeed", "Exposure bias" => "System.Photo.ExposureBias",
@@ -48,7 +48,7 @@ pub fn kind_of(key: &str, enum_keys: &HashMap<String, Vec<String>>) -> Kind {
     match key {
         "Rating" => Kind::Rating,
         "Tags" => Kind::Tags,
-        "Date taken" | "Date acquired" => Kind::Date,
+        "Date taken" | "Date acquired" | "Media created" | "Media modified" => Kind::Date,
         "Latitude" | "Longitude" | "Altitude" => Kind::Coordinate,
         "Cover" => Kind::Picture,
         "RatingPercent" | "Year" | "BPM" | "ISO speed" | "F-stop" | "Exposure bias" | "Focal length" | "Max aperture"

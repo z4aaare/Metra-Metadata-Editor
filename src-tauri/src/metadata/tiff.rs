@@ -192,6 +192,97 @@ fn collect_previews(rd: &mut Rd, ifd: &RawIfd, le: bool, depth: u8, queue: &mut 
     }
 }
 
+/// An uncompressed 8-bit RGB image stored in (multiple) strips.
+struct RgbImage { w: u32, h: u32, strips: Vec<(u64, u64)> }
+
+const MAX_RGB_BYTES: u64 = 32 * 1024 * 1024; // raw pixel bytes we are willing to read for a thumbnail
+const MAX_BMP_SIDE: u32 = 1600; // larger images are subsampled to keep the preview light
+
+fn nums(rd: &mut Rd, ifd: &RawIfd, le: bool, tag: u16) -> Vec<u32> {
+    let Some(e) = ifd.entries.iter().find(|e| tag_of(e, le) == tag) else { return Vec::new() };
+    let Some(d) = decode(rd, e, le, 64 * 1024) else { return Vec::new() };
+    match d.ty {
+        3 => d.data.chunks_exact(2).map(|c| r16(c, le) as u32).collect(),
+        4 => d.data.chunks_exact(4).map(|c| r32(c, le)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The IFD as an `RgbImage` when it is `Compression = 1`, `Photometric = 2`, 8-bit, 3 samples, chunky (one or many strips).
+fn rgb_of(rd: &mut Rd, ifd: &RawIfd, le: bool) -> Option<RgbImage> {
+    let one = |rd: &mut Rd, t: u16, d: Option<u32>| nums(rd, ifd, le, t).first().copied().or(d);
+    if one(rd, 0x0103, Some(1))? != 1 || one(rd, 0x0106, None)? != 2 || one(rd, 0x0115, Some(1))? != 3 { return None; }
+    if one(rd, 0x011C, Some(1))? != 1 { return None; }
+    let bps = nums(rd, ifd, le, 0x0102);
+    if bps.len() != 3 || bps.iter().any(|&b| b != 8) { return None; }
+    let (w, h) = (one(rd, 0x0100, None)?, one(rd, 0x0101, None)?);
+    if w == 0 || h == 0 || (w as u64) * (h as u64) * 3 > MAX_RGB_BYTES { return None; }
+    let offs = nums(rd, ifd, le, 0x0111);
+    let mut lens = nums(rd, ifd, le, 0x0117);
+    if offs.is_empty() || offs.len() > 4096 { return None; }
+    if lens.is_empty() && offs.len() == 1 { lens = vec![w * h * 3]; }
+    if lens.len() != offs.len() { return None; }
+    let total: u64 = lens.iter().map(|&l| l as u64).sum();
+    if total < (w as u64) * (h as u64) * 3 || total > MAX_RGB_BYTES + 4096 { return None; }
+    if offs.iter().zip(&lens).any(|(&o, &l)| (o as u64) + (l as u64) > rd.len) { return None; }
+    Some(RgbImage { w, h, strips: offs.into_iter().zip(lens).map(|(o, l)| (o as u64, l as u64)).collect() })
+}
+
+/// 24-bit BMP (bottom-up, BGR) of the strips' RGB bytes, subsampled when larger than `MAX_BMP_SIDE`. Any `<img>` renders it.
+fn rgb_to_bmp(img: &RgbImage, rd: &mut Rd) -> Option<Vec<u8>> {
+    let mut px: Vec<u8> = Vec::with_capacity(img.w as usize * img.h as usize * 3);
+    for &(o, l) in &img.strips { px.extend(rd.at(o, l as usize)?); }
+    let need = img.w as usize * img.h as usize * 3;
+    if px.len() < need { return None; }
+    let step = (img.w.max(img.h) + MAX_BMP_SIDE - 1) / MAX_BMP_SIDE;
+    let (ow, oh) = ((img.w + step - 1) / step, (img.h + step - 1) / step);
+    let row = (ow as usize * 3 + 3) & !3;
+    let size = 54 + row * oh as usize;
+    let mut b = Vec::with_capacity(size);
+    b.extend(b"BM");
+    b.extend((size as u32).to_le_bytes());
+    b.extend([0u8; 4]);
+    b.extend(54u32.to_le_bytes());
+    b.extend(40u32.to_le_bytes());
+    b.extend(ow.to_le_bytes());
+    b.extend(oh.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(24u16.to_le_bytes());
+    b.extend([0u8; 4]);
+    b.extend(((row * oh as usize) as u32).to_le_bytes());
+    b.extend(2835u32.to_le_bytes());
+    b.extend(2835u32.to_le_bytes());
+    b.extend([0u8; 8]);
+    for y in (0..oh).rev() {
+        let sy = (y * step) as usize;
+        let start = b.len();
+        for x in 0..ow {
+            let i = (sy * img.w as usize + (x * step) as usize) * 3;
+            b.extend([px[i + 2], px[i + 1], px[i]]);
+        }
+        b.resize(start + row, 0);
+    }
+    Some(b)
+}
+
+/// Largest valid RGB image over IFD0, its chain and SubIFDs, converted to BMP.
+fn read_rgb_bmp(rd: &mut Rd, le: bool, ifd0: u32) -> Option<Vec<u8>> {
+    let mut queue: Vec<(u32, u8)> = vec![(ifd0, 0)];
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut best: Option<RgbImage> = None;
+    while let Some((off, depth)) = queue.pop() {
+        if seen.len() >= 32 || off < 8 || !seen.insert(off) { continue; }
+        let Some(ifd) = read_ifd(rd, off, le) else { continue };
+        if let Some(img) = rgb_of(rd, &ifd, le) {
+            if best.as_ref().map_or(true, |b| (img.w as u64 * img.h as u64) > (b.w as u64 * b.h as u64)) { best = Some(img); }
+        }
+        if depth < 3 { for o in nums(rd, &ifd, le, 0x014A).into_iter().take(32) { queue.push((o, depth + 1)); } }
+        if ifd.next != 0 { queue.push((ifd.next, depth)); }
+    }
+    let img = best?;
+    rgb_to_bmp(&img, rd)
+}
+
 /// Largest embedded JPEG preview of a TIFF / DNG / RAW file, or `None` when it has none.
 /// Looks at IFD0, its chain (IFD1 thumbnails) and SubIFDs for `JPEGInterchangeFormat`, single JPEG strips and
 /// RW2 `JpgFromRaw`; every candidate must be a real, complete, displayable JPEG (SOI ... EOI).
@@ -216,6 +307,8 @@ pub fn read_embedded_preview(path: &Path) -> Result<Option<Vec<u8>>, String> {
         let Some(buf) = rd.at(o, l as usize) else { continue };
         if let Some(j) = finish_jpeg(buf) { return Ok(Some(j)); }
     }
+    // No JPEG, but maybe an uncompressed 8-bit RGB thumbnail (Android DNG, e.g. Motorola): convert it to a BMP.
+    if let Some(bmp) = read_rgb_bmp(&mut rd, le, ifd0) { return Ok(Some(bmp)); }
     // Nothing reachable through the IFDs (MakerNote previews of ARW / ORF / PEF ...): look for a whole JPEG near the file head.
     let head = rd.at(0, rd.len.min(SCAN_BYTES) as usize).unwrap_or_default();
     Ok(largest_jpeg_in(&head))

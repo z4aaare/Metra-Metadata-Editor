@@ -32,7 +32,7 @@ const S = {
   clear: false, stripGps: false, orig: {}, full: null, scroll: {},
   cover: { source: null, remove: false, has: false, url: null },
 };
-const EXT = { "JPEG Image": "jpg", "PNG Image": "png", "MP3 Audio": "mp3", "PDF Document": "pdf", "GIF Image": "gif", "WebP Image": "webp", "TIFF / RAW Image": "tif", "HEIC Image": "heic", "AVIF Image": "avif", "JPEG XL Image": "jxl" };
+const EXT = { "JPEG Image": "jpg", "PNG Image": "png", "MP3 Audio": "mp3", "M4A Audio": "m4a", "FLAC Audio": "flac", "Opus Audio": "opus", "Ogg Vorbis Audio": "ogg", "WAV Audio": "wav", "AIFF Audio": "aiff", "AAC Audio": "aac", "WMA Audio": "wma", "MP4 Video": "mp4", "M4V Video": "m4v", "QuickTime Video": "mov", "3GP Video": "3gp", "AVI Video": "avi", "WMV Video": "wmv", "ASF Media": "asf", "PDF Document": "pdf", "GIF Image": "gif", "WebP Image": "webp", "TIFF / RAW Image": "tif", "HEIC Image": "heic", "AVIF Image": "avif", "JPEG XL Image": "jxl" };
 const toLocalDt = (v) => (v ? v.replace(/^(\d{4}):(\d\d):(\d\d)[ T]/, "$1-$2-$3T").slice(0, 19) : "");
 const fromLocalDt = (v) => (v ? v.replace(/^(\d{4})-(\d\d)-(\d\d)T/, "$1:$2:$3 ").replace(/ (\d\d:\d\d)$/, " $1:00") : "");
 
@@ -86,6 +86,10 @@ $("scrim").addEventListener("click", closeOverlay);
 
 /* ---------- helpers ---------- */
 const fmtName = () => (S.info ? S.info.properties.detected_format : "");
+/** `image` | `audio` | `video` | `document` | `other`, decided by the backend from the detected format. */
+const mediaKind = () => (S.info && S.info.media) || "other";
+/** Audio whose tags and cover can be written (WMA is audio but read-only). */
+const isTagAudio = () => Boolean(S.info && S.info.writable && mediaKind() === "audio");
 const isRawFamily = () => { const f = fmtName(); return Boolean(S.info && S.info.writable && (f === "TIFF / RAW Image" || f.startsWith("RAW ("))); };
 function formatBytes(n) {
   if (n < 1024) return `${n} B`;
@@ -119,7 +123,7 @@ const changedEls = () => $$("#groups .f.changed");
 function dirtyCount() {
   if (!S.info) return 0;
   const c = S.cover;
-  return changedEls().length + (S.clear ? 1 : 0) + (S.stripGps ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0);
+  return changedEls().length + (S.clear ? 1 : 0) + (S.stripGps ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0) + rawDiff();
 }
 function updateDirty() {
   const n = dirtyCount();
@@ -208,6 +212,7 @@ function render() {
   } else {
     $("title").textContent = "Metra"; $("subtitle").textContent = t("app.subtitle");
   }
+  renderRaw();
   showTab();
 }
 function setTab(tab) {
@@ -220,7 +225,9 @@ function showTab() {
   const tab = S.tab;
   $$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
+  $("p-raw").hidden = !(S.info && S.info.raw_kind) || tab !== "raw";
   $("p-batch").hidden = tab !== "batch";
+  if (tab === "batch") renderBatchPresets();
   $("empty").hidden = Boolean(S.info) || tab === "batch";
   updateDirty();
 }
@@ -259,7 +266,7 @@ window.__metraNet = () => { try { updateMap(); } catch { /* UI not ready yet */ 
 // Safety net on Android: re-check while a map is on screen, in case a connectivity callback is missed.
 setInterval(() => { if (AB() && document.visibilityState === "visible" && S.info && S.info.gps && S.tab === "details") updateMap(); }, 4000);
 
-const CAT_ORDER = ["Description", "Origin", "Camera", "Image", "Advanced photo", "GPS", "Song", "More", "Legacy ID3v1", "PDF Document"];
+const CAT_ORDER = ["Description", "Origin", "Camera", "Image", "Advanced photo", "GPS", "Song", "More", "Audio", "Video", "Other attributes", "Other frames", "Legacy ID3v1", "PDF Document"];
 function renderGpsState() {
   const i = S.info;
   $("btn-strip-gps").hidden = S.stripGps || !(i && i.gps && i.can_strip_gps);
@@ -276,7 +283,7 @@ function renderDetails() {
   renderGpsState();
   $("clear-banner").hidden = !S.clear;
   $("groups").classList.toggle("cleared", S.clear);
-  $("btn-add-field").hidden = fmt !== "PNG Image";
+  $("ro-badge").hidden = Boolean(i.writable) || !(i.fields || []).length;
   $("notes").textContent = (i.notes || []).join(" ");
 
   if (i.gps) {
@@ -287,7 +294,7 @@ function renderDetails() {
   updateMap();
 
   const by = new Map();
-  (i.fields || []).forEach((f) => { if (!by.has(f.category)) by.set(f.category, []); by.get(f.category).push(f); });
+  (i.fields || []).filter((f) => !f.custom).forEach((f) => { if (!by.has(f.category)) by.set(f.category, []); by.get(f.category).push(f); });
   // fixed category order; anything not listed keeps its original order after these
   const rank = (c) => { const n = CAT_ORDER.indexOf(c); return n < 0 ? CAT_ORDER.length : n; };
   const ordered = [...by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
@@ -417,7 +424,6 @@ function addFieldRow(key = "", val = "") {
   grp.querySelector(".rows").appendChild(row);
   return row;
 }
-$("btn-add-field").addEventListener("click", () => addFieldRow().querySelector(".fk").focus());
 
 function renderInfo() {
   const p = S.info.properties;
@@ -457,13 +463,14 @@ async function loadPreview() {
   // RAW/TIFF stay hidden until an embedded JPEG is actually found; normal images reserve the space (no layout jump)
   $("preview").hidden = rawLike || !previewable;
   $("preview-img").removeAttribute("src");
+  $("preview-none").hidden = true;
   if (!previewable) return;
   try {
     let buf, type = mime;
     if (rawLike) {
       buf = await backend.invoke("cmd_read_preview", { path: S.path });
-      if (!buf || !buf.byteLength) return; // no embedded preview: stay hidden
-      type = "image/jpeg";
+      if (!buf || !buf.byteLength) { $("preview-none").hidden = false; return; } // RAW without a preview: say so
+      type = sniff(buf); // JPEG, or the BMP made from an uncompressed RGB thumbnail
     } else buf = await backend.invoke("cmd_read_bytes", { path: S.path, maxBytes: 25e6 });
     const blob = new Blob([buf], { type });
     const [thumb, tiny] = await scaled(blob);
@@ -472,7 +479,7 @@ async function loadPreview() {
     $("preview-img").src = thumb;
     $("preview").hidden = false;
     $("bg-img").src = tiny; $("bg-img").classList.add("on");
-  } catch { if (tok === previewTok) $("preview").hidden = true; /* undecodable image: simply no preview */ }
+  } catch { if (tok === previewTok) { $("preview").hidden = true; $("preview-none").hidden = !rawLike; } /* undecodable image: no preview */ }
 }
 
 /* lightbox: zoom is always anchored at the pinch midpoint / cursor / tap, relative to the stage centre */
@@ -558,14 +565,17 @@ $("btn-sidecar").addEventListener("click", async () => {
 });
 
 /* ---------- MP3 cover ---------- */
-const sniff = (b) => (new Uint8Array(b)[0] === 0x89 ? "image/png" : "image/jpeg");
+const sniff = (b) => {
+  const m = new Uint8Array(b);
+  return m[0] === 0x89 ? "image/png" : m[0] === 0x42 && m[1] === 0x4d ? "image/bmp" : "image/jpeg";
+};
 function clearCover() {
   if (S.cover.url) URL.revokeObjectURL(S.cover.url);
   S.cover = { source: null, remove: false, has: false, url: null };
   $("cover").hidden = true;
 }
 async function loadCover() {
-  if (fmtName() !== "MP3 Audio") { clearCover(); return; }
+  if (!isTagAudio()) { clearCover(); return; }
   $("cover").hidden = false; // show at once so the page does not jump when the cover arrives
   let buf = null;
   try { buf = await backend.invoke("cmd_read_cover", { path: S.path }); } catch { /* no cover */ }
@@ -622,9 +632,9 @@ async function applyEdits() {
   const path = S.path, fmt = fmtName(), common = { makeBackup: false, saveMode: "replace" };
   const inv = (c, a) => backend.invoke(c, { path, ...a });
   if (S.clear) {
-    if (fmt === "MP3 Audio") await inv("cmd_strip_mp3_tags", common);
+    if (isTagAudio()) await inv("cmd_strip_mp3_tags", common); // any audio format (command name kept for compatibility)
     else await inv("cmd_clear_metadata", common);
-  } else if (fmt === "MP3 Audio") {
+  } else if (isTagAudio()) {
     if (changedEls().length || S.cover.source || S.cover.remove) {
       const edits = changedEls().map((el) => [el.dataset.key, el.value]);
       await inv("cmd_save_mp3_tags", { edits, cover: S.cover.source, removeCover: S.cover.remove && !S.cover.source, ...common });
@@ -632,6 +642,11 @@ async function applyEdits() {
   } else if (changedEls().length) {
     if (!S.info.writable) throw new Error(t("ro.note"));
     await inv("cmd_save_metadata", { edits: collectEdits(), ...common });
+  }
+  if (!S.clear && rawDiff()) {
+    const tags = rawCurrent(), seen = new Set();
+    tags.forEach(([k]) => { const l = k.toLowerCase(); if (seen.has(l)) throw new Error(t("raw.dup", { k })); seen.add(l); });
+    await inv("cmd_save_raw_tags", { tags, ...common });
   }
   if (S.stripGps && !S.clear) await inv("cmd_strip_gps", { makeBackup: false }); // queued "Remove location"
   if (propsChanged()) await inv("cmd_update_properties", { modifiedIso: localToIso($("in-mtime").value), accessedIso: localToIso($("in-atime").value), readonly: $("in-ro").checked, saveMode: "replace" });
@@ -681,23 +696,51 @@ $("btn-clear-undo").addEventListener("click", () => setClear(false));
 
 /* ---------- presets (stored locally) ---------- */
 const PKEYS = ["Title", "Authors", "Copyright", "Comments", "Subject", "Tags", "Program name"];
-const ALIAS = { authors: ["author", "artist"], comments: ["comment"], "program name": ["software"], subject: ["description"], tags: ["keywords"] };
+const ALIAS = { authors: ["author", "artist"], comments: ["comment"], "program name": ["software", "encoded by"], subject: ["description"], tags: ["keywords"] };
+/* Preset categories. "All" presets fit every file type. For 0.6.0 add "Document" here and `document: "Document"` to MEDIA_CAT. */
+const PRESET_CATS = ["All", "Image", "Audio", "Video"];
+const MEDIA_CAT = { image: "Image", audio: "Audio", video: "Video" };
+const PSTORE = "metra_presets_v2";
+const fileCat = () => MEDIA_CAT[mediaKind()] || "All";
 function loadPresets() {
-  try { const r = localStorage.getItem("metra_presets_v1"); if (r) return JSON.parse(r); } catch {}
-  return [{ id: "default", name: "Copyright", values: { Copyright: "© 2026 Your Name", Authors: "Your Name" } }];
+  try {
+    const r = localStorage.getItem(PSTORE);
+    if (r) return JSON.parse(r).filter((p) => p && p.id && p.values);
+    const old = localStorage.getItem("metra_presets_v1"); // 0.4.x presets: keep them, as "All"
+    if (old) return JSON.parse(old).map((p) => ({ ...p, cat: "All", pinned: false }));
+  } catch {}
+  return [{ id: "default", name: "Copyright", cat: "All", pinned: false, values: { Copyright: "© 2026 Your Name", Authors: "Your Name" } }];
 }
-const savePresets = (l) => { try { localStorage.setItem("metra_presets_v1", JSON.stringify(l)); } catch {} };
+const savePresets = (l) => { try { localStorage.setItem(PSTORE, JSON.stringify(l)); } catch {} };
+const presetCat = (p) => (PRESET_CATS.includes(p.cat) ? p.cat : "All");
+const catLabel = (c) => (c === "All" ? t("presets.all") : t(`presets.cat.${c}`));
+/** Presets shown under a filter: pinned first, then the rest in saved order. A category also lists the all-type presets. */
+function presetsFor(filter) {
+  const l = loadPresets().filter((p) => filter === "All" || presetCat(p) === filter || presetCat(p) === "All");
+  return [...l.filter((p) => p.pinned), ...l.filter((p) => !p.pinned)];
+}
+const PF = { sheet: "All", batch: "All" }; // active category filters
+const catChips = (cur) => PRESET_CATS.map((c) => `<button type="button" class="pcat${c === cur ? " on" : ""}" data-cat="${esc(c)}" aria-pressed="${c === cur}">${esc(catLabel(c))}</button>`).join("");
 function renderPresets() {
-  const list = loadPresets();
+  $("preset-cats").innerHTML = catChips(PF.sheet);
+  const list = presetsFor(PF.sheet);
   $("preset-list").innerHTML = list.length ? list.map((p) => {
     const sum = Object.entries(p.values).map(([k, v]) => `${tf(k)}: ${v}`).join(" · ");
-    return `<div class="preset"><div><b>${esc(p.name)}</b><small>${esc(sum)}</small></div><span><button class="btn small primary" data-apply="${esc(p.id)}">${esc(t("presets.apply"))}</button> <button class="icon-btn" data-del="${esc(p.id)}" aria-label="${esc(t("presets.del"))}">✕</button></span></div>`;
+    const pin = Boolean(p.pinned), label = t(pin ? "presets.unpin" : "presets.pin");
+    return `<div class="preset${pin ? " pinned" : ""}"><button type="button" class="pin${pin ? " on" : ""}" data-pin="${esc(p.id)}" aria-pressed="${pin}" aria-label="${esc(label)}" title="${esc(label)}">${STAR}</button><div><b>${esc(p.name)}</b><small>${esc(catLabel(presetCat(p)))} · ${esc(sum)}</small></div><span><button class="btn small primary" data-apply="${esc(p.id)}">${esc(t("presets.apply"))}</button> <button class="icon-btn" data-del="${esc(p.id)}" aria-label="${esc(t("presets.del"))}">✕</button></span></div>`;
   }).join("") : `<p class="note">${t("presets.empty")}</p>`;
+  const keep = $("preset-cat").value || PF.sheet;
+  $("preset-cat").innerHTML = PRESET_CATS.map((c) => `<option value="${esc(c)}"${c === keep ? " selected" : ""}>${esc(catLabel(c))}</option>`).join("");
   $("preset-fields").innerHTML = PKEYS.map((k) => `<input class="in pf" data-k="${k}" placeholder="${esc(tf(k))}" />`).join("");
 }
-$("btn-presets").addEventListener("click", () => { renderPresets(); showOverlay("sheet-presets"); });
+$("btn-presets").addEventListener("click", () => { PF.sheet = S.info ? fileCat() : "All"; $("preset-cat").value = ""; renderPresets(); showOverlay("sheet-presets"); });
+$("preset-cats").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-cat]");
+  if (c) { PF.sheet = c.dataset.cat; $("preset-cat").value = PF.sheet; renderPresets(); }
+});
 $("preset-list").addEventListener("click", (e) => {
-  const a = e.target.closest("[data-apply]"), d = e.target.closest("[data-del]");
+  const a = e.target.closest("[data-apply]"), d = e.target.closest("[data-del]"), pn = e.target.closest("[data-pin]");
+  if (pn) { savePresets(loadPresets().map((p) => (p.id === pn.dataset.pin ? { ...p, pinned: !p.pinned } : p))); renderPresets(); return; }
   if (d) { savePresets(loadPresets().filter((p) => p.id !== d.dataset.del)); renderPresets(); return; }
   if (!a) return;
   const p = loadPresets().find((x) => x.id === a.dataset.apply);
@@ -717,21 +760,78 @@ $("preset-save").addEventListener("click", () => {
   const name = $("preset-name").value.trim(), values = {};
   $$(".pf").forEach((i) => { if (i.value.trim()) values[i.dataset.k] = i.value.trim(); });
   if (!name || !Object.keys(values).length) return toast(t("presets.need"), "err");
-  const l = loadPresets(); l.push({ id: `p${Date.now()}`, name, values }); savePresets(l);
+  const cat = PRESET_CATS.includes($("preset-cat").value) ? $("preset-cat").value : "All";
+  const l = loadPresets(); l.push({ id: `p${Date.now()}`, name, cat, pinned: false, values }); savePresets(l);
   $("preset-name").value = ""; renderPresets(); toast(t("presets.saved"));
 });
 
+/* ---------- Raw Tag Editor: TXXX (ID3), Vorbis comments, MP4 freeform atoms, PNG text chunks ---------- */
+const rawOrig = () => (S.info && S.info.raw_kind ? S.info.raw_tags || [] : []);
+const rawRowHtml = (k, v) => `<div class="rrow"><input class="in rk" maxlength="${S.info && S.info.raw_kind === "PNG text" ? 79 : 120}" placeholder="${esc(t("raw.key"))}" aria-label="${esc(t("raw.key"))}" value="${esc(k)}" autocapitalize="off" autocomplete="off" spellcheck="false" /><textarea class="in rv" rows="1" placeholder="${esc(t("raw.value"))}" aria-label="${esc(t("raw.value"))}">${esc(v)}</textarea><button type="button" class="icon-btn rdel" aria-label="${esc(t("raw.del"))}">✕</button></div>`;
+function renderRaw() {
+  const on = Boolean(S.info && S.info.raw_kind);
+  $("dock-raw").hidden = !on;
+  if (!on) { if (S.tab === "raw") S.tab = "details"; return; }
+  const kind = S.info.raw_kind, label = t(`raw.k.${kind}`);
+  $("raw-kind").textContent = label === `raw.k.${kind}` ? kind : label;
+  const l = rawOrig();
+  $("raw-rows").innerHTML = l.map((r) => rawRowHtml(r.key, r.value)).join("");
+  $("raw-empty").hidden = l.length > 0;
+}
+/** Rows as [name, value]; rows with an empty name or value count as deleted. */
+const rawCurrent = () => $$("#raw-rows .rrow").map((r) => [r.querySelector(".rk").value.trim(), r.querySelector(".rv").value]).filter(([k, v]) => k && v.trim());
+function rawDiff() {
+  if (!S.info || !S.info.raw_kind || S.clear || !$("raw-rows").children.length && !rawOrig().length) return 0;
+  const orig = new Map(rawOrig().map((r) => [r.key, r.value])), cur = new Map(rawCurrent());
+  let n = 0;
+  cur.forEach((v, k) => { if (orig.get(k) !== v) n++; });
+  orig.forEach((_, k) => { if (!cur.has(k)) n++; });
+  return n;
+}
+$("raw-add").addEventListener("click", () => {
+  $("raw-rows").insertAdjacentHTML("beforeend", rawRowHtml("", ""));
+  $("raw-empty").hidden = true;
+  $("raw-rows").lastElementChild.querySelector(".rk").focus();
+});
+$("raw-rows").addEventListener("input", updateDirty);
+$("raw-rows").addEventListener("click", (e) => {
+  const d = e.target.closest(".rdel");
+  if (!d) return;
+  d.closest(".rrow").remove();
+  $("raw-empty").hidden = $("raw-rows").children.length > 0;
+  updateDirty();
+});
+
 /* ---------- batch edit (middle tab of the dock) ---------- */
-const B = { files: [] };
+const B = { files: [], preset: null };
 const baseName = (p) => { const raw = String(p).split(/[\\/]/).pop().split("%2F").pop(); try { return decodeURIComponent(raw); } catch { return raw; } };
-const MIME = { "JPEG Image": "image/jpeg", "PNG Image": "image/png", "MP3 Audio": "audio/mpeg", "PDF Document": "application/pdf", "GIF Image": "image/gif", "WebP Image": "image/webp", "TIFF / RAW Image": "image/tiff", "HEIC Image": "image/heic", "AVIF Image": "image/avif", "JPEG XL Image": "image/jxl" };
+const MIME = { "JPEG Image": "image/jpeg", "PNG Image": "image/png", "MP3 Audio": "audio/mpeg", "M4A Audio": "audio/mp4", "FLAC Audio": "audio/flac", "Opus Audio": "audio/opus", "Ogg Vorbis Audio": "audio/ogg", "WAV Audio": "audio/wav", "AIFF Audio": "audio/aiff", "AAC Audio": "audio/aac", "WMA Audio": "audio/x-ms-wma", "MP4 Video": "video/mp4", "M4V Video": "video/x-m4v", "QuickTime Video": "video/quicktime", "3GP Video": "video/3gpp", "AVI Video": "video/x-msvideo", "WMV Video": "video/x-ms-wmv", "ASF Media": "video/x-ms-asf", "PDF Document": "application/pdf", "GIF Image": "image/gif", "WebP Image": "image/webp", "TIFF / RAW Image": "image/tiff", "HEIC Image": "image/heic", "AVIF Image": "image/avif", "JPEG XL Image": "image/jxl" };
 const mimeFor = (format) => MIME[format] || ""; // "" lets the Android bridge guess from the file name
 function updateBatchUi() {
   $("batch-count").textContent = B.files.length ? plural("batch.count", B.files.length) : "";
   $("batch-chips").hidden = !B.files.length;
   $("batch-chips").innerHTML = B.files.map((f, i) => `<span class="bchip"><b>${esc(baseName(f))}</b><button type="button" data-rm="${i}" aria-label="${esc(t("batch.remove"))}">×</button></span>`).join("");
   $("batch-run").disabled = !B.files.length;
-  $("batch-run").textContent = $("batch-over").checked ? t("batch.applyover") : t("batch.apply");
+  $("batch-run").textContent = $("batch-over").checked ? t("batch.applyover") : B.preset ? t("batch.applypreset") : t("batch.apply");
+}
+/** Preset picker of the Batch tab: tap a preset to apply it to every chosen file (typed fields override it). */
+function renderBatchPresets() {
+  if (B.preset && !loadPresets().some((p) => p.id === B.preset)) B.preset = null;
+  $("batch-pcats").innerHTML = catChips(PF.batch);
+  const l = presetsFor(PF.batch);
+  $("batch-pchips").innerHTML = l.length ? l.map((p) => `<button type="button" class="pchip${B.preset === p.id ? " on" : ""}" data-pid="${esc(p.id)}" aria-pressed="${B.preset === p.id}">${p.pinned ? "★ " : ""}${esc(p.name)}</button>`).join("") : `<span class="note">${esc(t("presets.empty"))}</span>`;
+  const p = loadPresets().find((x) => x.id === B.preset);
+  $("batch-psel").textContent = p ? t("presets.batchsel", { name: p.name, n: Object.values(p.values).filter((v) => String(v).trim()).length }) : "";
+  updateBatchUi();
+}
+$("batch-pcats").addEventListener("click", (e) => { const c = e.target.closest("[data-cat]"); if (c) { PF.batch = c.dataset.cat; renderBatchPresets(); } });
+$("batch-pchips").addEventListener("click", (e) => { const c = e.target.closest("[data-pid]"); if (c) { B.preset = B.preset === c.dataset.pid ? null : c.dataset.pid; renderBatchPresets(); } });
+/** Selected preset first, then typed fields on top (Tags are merged). */
+function batchEdits() {
+  const m = new Map(), p = loadPresets().find((x) => x.id === B.preset);
+  if (p) Object.entries(p.values).forEach(([k, v]) => { if (String(v).trim()) m.set(k, String(v).trim()); });
+  $$(".bf").forEach((i) => { const v = i.value.trim(), k = i.dataset.k; if (v) m.set(k, k === "Tags" && m.has(k) ? `${m.get(k)};${v}` : v); });
+  return [...m.entries()];
 }
 $("btn-batch-big").addEventListener("click", () => setTab("batch"));
 $("batch-over-row").hidden = isAndroid;
@@ -760,7 +860,7 @@ function outName(name, format) {
 }
 const joinPath = (d, n) => `${d}${/\\/.test(d) ? "\\" : "/"}${n}`;
 $("batch-run").addEventListener("click", () => {
-  const edits = $$(".bf").map((i) => [i.dataset.k, i.value.trim()]).filter(([, v]) => v);
+  const edits = batchEdits();
   if (!edits.length) return toast(t("batch.nothing"), "err");
   // Importing the batch replaces the working folder, so an open file (and its unsaved edits) has to go first.
   guarded(async () => {
@@ -916,7 +1016,7 @@ function applyLangUi() {
   applyStatic();
   $("footer-note").textContent = t("set.footer", { v: VERSION });
   render();
-  if (S.info && fmtName() === "MP3 Audio") renderCover();
+  if (isTagAudio()) renderCover();
   updateBatchUi();
 }
 $("lang-seg").addEventListener("click", (e) => {

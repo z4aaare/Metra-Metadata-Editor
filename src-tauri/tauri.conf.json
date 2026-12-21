@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Metra",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "identifier": "dev.metra.editor",
   "build": {
     "frontendDist": "../src"
@@ -34,7 +34,7 @@
     ],
     "android": {
       "minSdkVersion": 24,
-      "versionCode": 4002
+      "versionCode": 5000
     }
   }
 }

@@ -2,7 +2,7 @@
 //! never branch on formats themselves.
 use super::exif_write::{norm_tags, write_jpeg_exif};
 use super::image_meta::update_jpeg_comment_or_strip;
-use super::{audio_meta, detect_magic, inspect_file, png, tiff, webp, xmp};
+use super::{audio_meta, detect_magic, inspect_file, png, tiff, video_meta, webp, xmp};
 use serde::Serialize;
 use std::fs::File;
 use std::io::Read;
@@ -10,7 +10,7 @@ use std::path::Path;
 
 pub fn detect_format(path: &Path) -> Result<String, String> {
     let mut f = File::open(path).map_err(|e| format!("Could not open file: {e}"))?;
-    let mut h = [0u8; 32];
+    let mut h = [0u8; 64];
     let n = f.read(&mut h).map_err(|e| format!("Could not read header: {e}"))?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     Ok(detect_magic(&h[..n], ext).0.to_string())
@@ -19,8 +19,28 @@ pub fn detect_format(path: &Path) -> Result<String, String> {
 pub fn is_tiff_family(fmt: &str) -> bool {
     fmt == "TIFF / RAW Image" || (fmt.starts_with("RAW (") && !fmt.contains("CR3") && !fmt.contains("RAF"))
 }
-pub fn can_write(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image") || is_tiff_family(fmt) }
-pub fn can_clear(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image" | "MP3 Audio") }
+/// Audio formats whose tags can be written (lofty).
+pub fn is_audio_fmt(fmt: &str) -> bool {
+    matches!(fmt, "MP3 Audio" | "M4A Audio" | "FLAC Audio" | "Ogg Vorbis Audio" | "Opus Audio" | "WAV Audio" | "AIFF Audio" | "AAC Audio")
+}
+/// MP4 family video: tags, dates and GPS can be written.
+pub fn is_mp4_video(fmt: &str) -> bool { matches!(fmt, "MP4 Video" | "M4V Video" | "QuickTime Video" | "3GP Video") }
+/// Read-only legacy media.
+pub fn is_legacy_media(fmt: &str) -> bool { matches!(fmt, "WMA Audio" | "WMV Video" | "ASF Media" | "AVI Video") }
+
+/// `image`, `audio`, `video`, `document` or `other`. Presets are grouped by this (add `document` here for 0.6.0).
+pub fn media_kind(fmt: &str) -> &'static str {
+    if fmt == "WMA Audio" || is_audio_fmt(fmt) || fmt == "OGG Container" { "audio" }
+    else if is_mp4_video(fmt) || is_legacy_media(fmt) || fmt == "MKV / WebM Video" { "video" }
+    else if fmt.ends_with("Image") || fmt.starts_with("RAW (") { "image" }
+    else if fmt == "PDF Document" { "document" }
+    else { "other" }
+}
+
+pub fn can_write(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image") || is_tiff_family(fmt) || is_audio_fmt(fmt) || is_mp4_video(fmt) }
+pub fn can_clear(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image") || is_audio_fmt(fmt) || is_mp4_video(fmt) }
+/// "Remove location" works for images and MP4 video; audio has no location.
+pub fn can_strip_gps(fmt: &str) -> bool { can_write(fmt) && !is_audio_fmt(fmt) }
 
 /// Applies `(field, value)` edits (empty value = remove). Unknown or invalid values are rejected before anything is written.
 pub fn save_metadata(path: &Path, edits: &[(String, String)], make_backup: bool) -> Result<(), String> {
@@ -37,6 +57,8 @@ pub fn save_metadata(path: &Path, edits: &[(String, String)], make_backup: bool)
         "PNG Image" => png::write_png_edits(path, edits, make_backup),
         "WebP Image" => webp::write_webp_edits(path, edits, make_backup),
         f if is_tiff_family(f) => tiff::write_tiff_edits(path, edits, make_backup),
+        f if is_audio_fmt(f) => audio_meta::write_audio_tags(path, edits, None, false, make_backup),
+        f if is_mp4_video(f) => video_meta::write_video(path, edits, make_backup),
         f => Err(format!("Metadata of {f} is read-only in this version")),
     }
 }
@@ -51,7 +73,8 @@ pub fn clear_all(path: &Path, make_backup: bool) -> Result<(), String> {
         "JPEG Image" => update_jpeg_comment_or_strip(path, Some(""), true, make_backup),
         "PNG Image" => png::strip_png_all(path, make_backup),
         "WebP Image" => webp::strip_webp_all(path, make_backup),
-        "MP3 Audio" => audio_meta::strip_mp3_tags(path, make_backup),
+        f if is_audio_fmt(f) => audio_meta::strip_audio_tags(path, make_backup),
+        f if is_mp4_video(f) => video_meta::clear_video(path, make_backup),
         f => Err(format!("Removing all metadata is not supported for {f}")),
     }
 }
@@ -66,7 +89,7 @@ pub fn batch_apply_one(path: &Path, edits: &[(String, String)]) -> Result<String
     let fmt = info.properties.detected_format.clone();
     let edits: Vec<(String, String)> = edits.iter().filter(|(_, v)| !v.trim().is_empty()).cloned().collect();
     if edits.is_empty() { return Err("Nothing to apply".into()); }
-    if fmt == "MP3 Audio" {
+    if is_audio_fmt(&fmt) {
         let mut mapped = Vec::new();
         let mut skipped = Vec::new();
         for (k, v) in &edits {
@@ -74,12 +97,23 @@ pub fn batch_apply_one(path: &Path, edits: &[(String, String)]) -> Result<String
                 "Authors" => mapped.push(("Artist".to_string(), v.clone())),
                 "Title" | "Copyright" => mapped.push((k.clone(), v.clone())),
                 "Comments" => mapped.push(("Comment".to_string(), v.clone())),
+                "Program name" => mapped.push(("Encoded by".to_string(), v.clone())),
+                "Tags" => {
+                    let old = info.fields.iter().find(|f| f.key == "Tags").map(|f| f.value.clone()).unwrap_or_default();
+                    mapped.push((k.clone(), norm_tags(&format!("{old};{v}"))));
+                }
                 other => skipped.push(other.to_string()),
             }
         }
-        if mapped.is_empty() { return Err("MP3 files can't store these fields".into()); }
-        audio_meta::write_mp3_tags(path, &mapped, None, false, false)?;
+        if mapped.is_empty() { return Err("This audio format can't store these fields".into()); }
+        audio_meta::write_audio_tags(path, &mapped, None, false, false)?;
         return Ok(if skipped.is_empty() { String::new() } else { format!("Skipped: {}", skipped.join(", ")) });
+    }
+    if is_mp4_video(&fmt) {
+        let (ok, skipped): (Vec<_>, Vec<_>) = edits.into_iter().partition(|(k, _)| matches!(k.as_str(), "Title" | "Subject" | "Comments" | "Authors" | "Copyright" | "Genre" | "Year" | "Program name"));
+        if ok.is_empty() { return Err("This video format can't store these fields".into()); }
+        video_meta::write_video(path, &ok, false)?;
+        return Ok(if skipped.is_empty() { String::new() } else { format!("Skipped: {}", skipped.into_iter().map(|s| s.0).collect::<Vec<_>>().join(", ")) });
     }
     if !can_write(&fmt) { return Err(format!("{fmt} is read-only")); }
     let mut out = Vec::new();
@@ -103,4 +137,25 @@ pub fn xmp_sidecar(path: &Path) -> Result<String, String> {
         .map(|f| (f.key.clone(), f.value.clone()))
         .collect();
     Ok(xmp::sidecar(&fields))
+}
+
+/// Replaces the custom tags of a file (Raw Tag Editor): TXXX, Vorbis comments, freeform MP4 atoms or PNG text chunks.
+pub fn save_raw_tags(path: &Path, tags: &[(String, String)], make_backup: bool) -> Result<(), String> {
+    let fmt = detect_format(path)?;
+    if is_audio_fmt(&fmt) { return audio_meta::write_raw(path, tags, false, make_backup); }
+    if is_mp4_video(&fmt) { return audio_meta::write_raw(path, tags, true, make_backup); }
+    if fmt == "PNG Image" {
+        let (fields, _, _) = png::read_png(path)?;
+        let mut edits: Vec<(String, String)> = tags.to_vec();
+        for f in fields.iter().filter(|f| f.custom) {
+            if !tags.iter().any(|(k, _)| k.eq_ignore_ascii_case(&f.key)) { edits.push((f.key.clone(), String::new())); }
+        }
+        let mut seen = Vec::new();
+        for (k, _) in tags {
+            if seen.iter().any(|s: &String| s.eq_ignore_ascii_case(k)) { return Err(format!("\"{k}\" appears twice")); }
+            seen.push(k.clone());
+        }
+        return png::write_png_edits(path, &edits, make_backup);
+    }
+    Err(format!("{fmt} has no raw tags"))
 }

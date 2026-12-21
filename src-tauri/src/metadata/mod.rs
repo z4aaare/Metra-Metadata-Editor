@@ -1,3 +1,4 @@
+pub mod asf_avi;
 pub mod audio_meta;
 pub mod exif_write;
 pub mod fs_attrs;
@@ -7,6 +8,7 @@ pub mod png;
 pub mod raw_preview;
 pub mod registry;
 pub mod tiff;
+pub mod video_meta;
 pub mod webp;
 pub mod write;
 pub mod xmp;
@@ -19,6 +21,8 @@ mod tests_040;
 mod tests_041;
 #[cfg(test)]
 mod tests_042;
+#[cfg(test)]
+mod tests_050;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -65,6 +69,12 @@ pub struct MetadataField {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RawTag {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GpsCoordinates {
     pub lat: f64,
     pub lon: f64,
@@ -88,6 +98,15 @@ pub struct FileInspection {
     /// "Remove all" works for this format.
     #[serde(default)]
     pub can_clear: bool,
+    /// `image`, `audio`, `video`, `document` or `other`: drives preset categories and which panels the UI shows.
+    #[serde(default)]
+    pub media: String,
+    /// Raw Tag Editor family (`TXXX`, `Vorbis comment`, `Freeform atom`, `PNG text`); empty when the format has none.
+    #[serde(default)]
+    pub raw_kind: String,
+    /// Custom tags the Raw Tag Editor shows and edits.
+    #[serde(default)]
+    pub raw_tags: Vec<RawTag>,
 }
 
 pub fn detect_magic(header: &[u8], ext: &str) -> (&'static str, &'static str) {
@@ -143,17 +162,44 @@ pub fn detect_magic(header: &[u8], ext: &str) -> (&'static str, &'static str) {
     if header.len() >= 12 && &header[0..4] == b"RIFF" && &header[8..12] == b"WAVE" {
         return ("WAV Audio", "audio/wav");
     }
-    if header.starts_with(b"ID3") || (header.len() >= 2 && header[0] == 0xFF && (header[1] & 0xE0) == 0xE0) {
-        return ("MP3 Audio", "audio/mpeg");
+    if header.len() >= 12 && &header[0..4] == b"RIFF" && &header[8..12] == b"AVI " {
+        return ("AVI Video", "video/x-msvideo");
+    }
+    if header.len() >= 12 && &header[0..4] == b"FORM" && (&header[8..12] == b"AIFF" || &header[8..12] == b"AIFC") {
+        return ("AIFF Audio", "audio/aiff");
+    }
+    if header.starts_with(&asf_avi::ASF_HEADER) {
+        return match ext_lower.as_str() {
+            "wma" => ("WMA Audio", "audio/x-ms-wma"),
+            "wmv" => ("WMV Video", "video/x-ms-wmv"),
+            _ => ("ASF Media", "video/x-ms-asf"),
+        };
+    }
+    if header.starts_with(b"ID3") {
+        return if ext_lower == "aac" { ("AAC Audio", "audio/aac") } else { ("MP3 Audio", "audio/mpeg") };
+    }
+    if header.len() >= 2 && header[0] == 0xFF && (header[1] & 0xE0) == 0xE0 {
+        // ADTS (AAC) frames carry layer bits 00, MPEG audio layers I-III never do
+        return if (header[1] >> 1) & 3 == 0 { ("AAC Audio", "audio/aac") } else { ("MP3 Audio", "audio/mpeg") };
     }
     if header.starts_with(b"fLaC") {
         return ("FLAC Audio", "audio/flac");
     }
     if header.starts_with(b"OggS") {
+        if header.len() >= 36 && &header[28..36] == b"OpusHead" { return ("Opus Audio", "audio/opus"); }
+        if header.len() >= 35 && &header[28..35] == b"\x01vorbis" { return ("Ogg Vorbis Audio", "audio/ogg"); }
         return ("OGG Container", "audio/ogg");
     }
-    if header.len() >= 8 && &header[4..8] == b"ftyp" {
-        return ("MP4 / ISO Base Media", "video/mp4");
+    if header.len() >= 12 && &header[4..8] == b"ftyp" {
+        let brand = &header[8..12];
+        if matches!(ext_lower.as_str(), "m4a" | "m4b" | "m4p") || brand == b"M4A " || brand == b"M4B " || brand == b"M4P " {
+            return ("M4A Audio", "audio/mp4");
+        }
+        if brand == b"qt  " { return ("QuickTime Video", "video/quicktime"); }
+        if brand.starts_with(b"3g") { return ("3GP Video", "video/3gpp"); }
+        if brand.starts_with(b"M4V") || ext_lower == "m4v" { return ("M4V Video", "video/x-m4v"); }
+        if ext_lower == "mov" { return ("QuickTime Video", "video/quicktime"); }
+        return ("MP4 Video", "video/mp4");
     }
     if header.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return ("MKV / WebM Video", "video/x-matroska");
@@ -266,12 +312,17 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
     let mut fields = Vec::new();
     let mut gps = None;
     let mut metadata_format = "Windows-Style File Properties".to_string();
+    let (mut raw_kind, mut raw_tags) = (String::new(), Vec::new());
 
     let fmt = properties.detected_format.as_str();
     if fmt == "PNG Image" {
         metadata_format = "PNG eXIf / XMP / tEXt".to_string();
         match png::read_png(path) {
-            Ok((f, g, n)) => { fields = f; gps = g; notes.extend(n); }
+            Ok((f, g, n)) => {
+                raw_kind = "PNG text".to_string();
+                raw_tags = f.iter().filter(|x| x.custom).map(|x| RawTag { key: x.key.clone(), value: x.value.clone() }).collect();
+                fields = f; gps = g; notes.extend(n);
+            }
             Err(e) => notes.push(format!("PNG parser note: {e}")),
         }
     } else if fmt == "WebP Image" {
@@ -303,15 +354,40 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
             Ok((f, g)) => { fields = f; gps = g; notes.push("Read-only: writing this format is not supported yet.".to_string()); }
             Err(e) => notes.push(format!("Parser note: {e}")),
         }
-    } else if fmt == "MP3 Audio" {
-        metadata_format = "MP3 ID3v2 / ID3v1 Tags".to_string();
-        match audio_meta::read_mp3_metadata(path) {
+    } else if write::is_audio_fmt(fmt) {
+        metadata_format = match fmt {
+            "MP3 Audio" => "MP3 ID3v2 / ID3v1 Tags",
+            "M4A Audio" => "MP4 audio atoms (ilst)",
+            "FLAC Audio" | "Ogg Vorbis Audio" | "Opus Audio" => "Vorbis comments",
+            _ => "ID3v2 tags",
+        }.to_string();
+        match audio_meta::read_audio_metadata(path) {
             Ok((f, audio_notes)) => {
                 fields = f;
                 notes.extend(audio_notes);
             }
-            Err(e) => notes.push(format!("MP3 parser note: {e}")),
+            Err(e) => notes.push(format!("Audio parser note: {e}")),
         }
+        match audio_meta::read_raw(path) {
+            Ok((kind, tags)) => { raw_kind = kind.to_string(); raw_tags = tags.into_iter().map(|(key, value)| RawTag { key, value }).collect(); }
+            Err(_) => {}
+        }
+    } else if write::is_mp4_video(fmt) {
+        metadata_format = "MP4 atoms (ilst / mvhd / ©xyz)".to_string();
+        match video_meta::read_video(path) {
+            Ok((f, g, n)) => { fields = f; gps = g; notes.extend(n); }
+            Err(e) => notes.push(format!("Video parser note: {e}")),
+        }
+        if let Ok((kind, tags)) = audio_meta::read_raw_video(path) { raw_kind = kind.to_string(); raw_tags = tags.into_iter().map(|(key, value)| RawTag { key, value }).collect(); }
+    } else if matches!(fmt, "WMA Audio" | "WMV Video" | "ASF Media" | "AVI Video") {
+        let is_asf = fmt != "AVI Video";
+        metadata_format = format!("{} (read-only)", if is_asf { "ASF content description" } else { "AVI RIFF INFO" });
+        let r = if is_asf { asf_avi::read_asf(path, fmt != "WMA Audio") } else { asf_avi::read_avi(path) };
+        match r {
+            Ok((f, n)) => { fields = f; notes.extend(n); }
+            Err(e) => notes.push(format!("Parser note: {e}")),
+        }
+        notes.push("Read-only: writing this format is not supported yet.".to_string());
     } else if fmt == "PDF Document" {
         metadata_format = "PDF Info Dictionary".to_string();
         fields = read_pdf_info(path);
@@ -320,8 +396,9 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
     }
     if gps.is_some() { notes.push("GPS coordinates found.".to_string()); }
     registry::annotate(&mut fields);
-    let (writable, can_clear) = (write::can_write(fmt) || fmt == "MP3 Audio", write::can_clear(fmt));
-    let can_strip_gps = write::can_write(fmt);
+    let (writable, can_clear) = (write::can_write(fmt), write::can_clear(fmt));
+    let can_strip_gps = write::can_strip_gps(fmt);
+    let media = write::media_kind(fmt).to_string();
 
     Ok(FileInspection {
         properties,
@@ -332,5 +409,8 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
         writable,
         can_strip_gps,
         can_clear,
+        media,
+        raw_kind,
+        raw_tags,
     })
 }
