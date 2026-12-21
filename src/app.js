@@ -720,28 +720,55 @@ function presetsFor(filter) {
   return [...l.filter((p) => p.pinned), ...l.filter((p) => !p.pinned)];
 }
 const PF = { sheet: "All", batch: "All" }; // active category filters
+let EDITING_PRESET_ID = null;
 const catChips = (cur) => PRESET_CATS.map((c) => `<button type="button" class="pcat${c === cur ? " on" : ""}" data-cat="${esc(c)}" aria-pressed="${c === cur}">${esc(catLabel(c))}</button>`).join("");
+function updatePresetModeUi() {
+  $("preset-save").textContent = t(EDITING_PRESET_ID ? "presets.update" : "presets.save");
+  $("preset-cancel").hidden = !EDITING_PRESET_ID;
+}
+function clearPresetForm() {
+  $("preset-name").value = "";
+  $("preset-cat").value = "All";
+  $$(".pf").forEach((i) => { i.value = ""; });
+}
 function renderPresets() {
   $("preset-cats").innerHTML = catChips(PF.sheet);
   const list = presetsFor(PF.sheet);
   $("preset-list").innerHTML = list.length ? list.map((p) => {
     const sum = Object.entries(p.values).map(([k, v]) => `${tf(k)}: ${v}`).join(" · ");
     const pin = Boolean(p.pinned), label = t(pin ? "presets.unpin" : "presets.pin");
-    return `<div class="preset${pin ? " pinned" : ""}"><button type="button" class="pin${pin ? " on" : ""}" data-pin="${esc(p.id)}" aria-pressed="${pin}" aria-label="${esc(label)}" title="${esc(label)}">${STAR}</button><div><b>${esc(p.name)}</b><small>${esc(catLabel(presetCat(p)))} · ${esc(sum)}</small></div><span><button class="btn small primary" data-apply="${esc(p.id)}">${esc(t("presets.apply"))}</button> <button class="icon-btn" data-del="${esc(p.id)}" aria-label="${esc(t("presets.del"))}">✕</button></span></div>`;
+    return `<div class="preset${pin ? " pinned" : ""}"><button type="button" class="pin${pin ? " on" : ""}" data-pin="${esc(p.id)}" aria-pressed="${pin}" aria-label="${esc(label)}" title="${esc(label)}">${STAR}</button><div><b>${esc(p.name)}</b><small>${esc(catLabel(presetCat(p)))} · ${esc(sum)}</small></div><span class="preset-actions"><button type="button" class="btn small primary" data-apply="${esc(p.id)}">${esc(t("presets.apply"))}</button><button type="button" class="btn small" data-edit="${esc(p.id)}" aria-label="${esc(t("presets.editAria"))}">${esc(t("presets.edit"))}</button><button type="button" class="icon-btn" data-del="${esc(p.id)}" aria-label="${esc(t("presets.del"))}">✕</button></span></div>`;
   }).join("") : `<p class="note">${t("presets.empty")}</p>`;
   const keep = $("preset-cat").value || PF.sheet;
   $("preset-cat").innerHTML = PRESET_CATS.map((c) => `<option value="${esc(c)}"${c === keep ? " selected" : ""}>${esc(catLabel(c))}</option>`).join("");
-  $("preset-fields").innerHTML = PKEYS.map((k) => `<input class="in pf" data-k="${k}" placeholder="${esc(tf(k))}" />`).join("");
+  if (!$("preset-fields").children.length) $("preset-fields").innerHTML = PKEYS.map((k) => `<input class="in pf" data-k="${esc(k)}" placeholder="${esc(tf(k))}" />`).join("");
+  updatePresetModeUi();
 }
-$("btn-presets").addEventListener("click", () => { PF.sheet = S.info ? fileCat() : "All"; $("preset-cat").value = ""; renderPresets(); showOverlay("sheet-presets"); });
+$("btn-presets").addEventListener("click", () => { PF.sheet = S.info ? fileCat() : "All"; if (!EDITING_PRESET_ID) $("preset-cat").value = ""; renderPresets(); showOverlay("sheet-presets"); });
 $("preset-cats").addEventListener("click", (e) => {
   const c = e.target.closest("[data-cat]");
-  if (c) { PF.sheet = c.dataset.cat; $("preset-cat").value = PF.sheet; renderPresets(); }
+  if (c) { PF.sheet = c.dataset.cat; if (!EDITING_PRESET_ID) $("preset-cat").value = PF.sheet; renderPresets(); }
 });
 $("preset-list").addEventListener("click", (e) => {
-  const a = e.target.closest("[data-apply]"), d = e.target.closest("[data-del]"), pn = e.target.closest("[data-pin]");
+  const a = e.target.closest("[data-apply]"), d = e.target.closest("[data-del]"), pn = e.target.closest("[data-pin]"), ed = e.target.closest("[data-edit]");
   if (pn) { savePresets(loadPresets().map((p) => (p.id === pn.dataset.pin ? { ...p, pinned: !p.pinned } : p))); renderPresets(); return; }
-  if (d) { savePresets(loadPresets().filter((p) => p.id !== d.dataset.del)); renderPresets(); return; }
+  if (d) {
+    savePresets(loadPresets().filter((p) => p.id !== d.dataset.del));
+    if (EDITING_PRESET_ID === d.dataset.del) { EDITING_PRESET_ID = null; clearPresetForm(); $("preset-form").open = false; }
+    renderPresets(); return;
+  }
+  if (ed) {
+    const p = loadPresets().find((x) => x.id === ed.dataset.edit);
+    if (!p) return;
+    EDITING_PRESET_ID = p.id;
+    $("preset-name").value = p.name;
+    $("preset-cat").value = presetCat(p);
+    $$(".pf").forEach((i) => { i.value = p.values[i.dataset.k] || ""; });
+    updatePresetModeUi();
+    $("preset-form").open = true;
+    $("preset-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return;
+  }
   if (!a) return;
   const p = loadPresets().find((x) => x.id === a.dataset.apply);
   const inputs = $$("#groups .f").filter((el) => el.dataset.key);
@@ -761,8 +788,22 @@ $("preset-save").addEventListener("click", () => {
   $$(".pf").forEach((i) => { if (i.value.trim()) values[i.dataset.k] = i.value.trim(); });
   if (!name || !Object.keys(values).length) return toast(t("presets.need"), "err");
   const cat = PRESET_CATS.includes($("preset-cat").value) ? $("preset-cat").value : "All";
-  const l = loadPresets(); l.push({ id: `p${Date.now()}`, name, cat, pinned: false, values }); savePresets(l);
-  $("preset-name").value = ""; renderPresets(); toast(t("presets.saved"));
+  const l = loadPresets();
+  if (EDITING_PRESET_ID) {
+    savePresets(l.map((p) => p.id === EDITING_PRESET_ID ? { ...p, name, cat, values } : p));
+    EDITING_PRESET_ID = null;
+    $("preset-form").open = false;
+    clearPresetForm(); renderPresets(); toast(t("presets.updated"));
+    return;
+  }
+  l.push({ id: `p${Date.now()}`, name, cat, pinned: false, values }); savePresets(l);
+  clearPresetForm(); renderPresets(); toast(t("presets.saved"));
+});
+$("preset-cancel").addEventListener("click", () => {
+  EDITING_PRESET_ID = null;
+  clearPresetForm();
+  $("preset-form").open = false;
+  renderPresets();
 });
 
 /* ---------- Raw Tag Editor: TXXX (ID3), Vorbis comments, MP4 freeform atoms, PNG text chunks ---------- */
@@ -1015,6 +1056,7 @@ function applyLangUi() {
   $$("#lang-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.l === pref); b.setAttribute("aria-pressed", b.dataset.l === pref); });
   applyStatic();
   $("footer-note").textContent = t("set.footer", { v: VERSION });
+  renderPresets();
   render();
   if (isTagAudio()) renderCover();
   updateBatchUi();

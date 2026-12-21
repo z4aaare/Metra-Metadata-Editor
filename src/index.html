@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.5.0" />
+  <meta name="app-version" content="0.5.1" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -169,11 +169,13 @@
     <p class="note" data-i="presets.note">Empty fields never overwrite existing values. Only fields this file format can store are applied.</p>
     <div class="pcats" id="preset-cats"></div>
     <div id="preset-list"></div>
-    <details class="newp"><summary data-i="presets.new">New preset</summary>
+    <details class="newp" id="preset-form"><summary data-i="presets.new">+ New preset</summary>
       <input class="in" id="preset-name" data-i-ph="presets.name" placeholder="Preset name" />
       <label class="field"><span data-i="presets.cat">Applies to</span><select class="in" id="preset-cat"></select></label>
+      <p class="note preset-cat-note" data-i="presets.catnote"></p>
       <div id="preset-fields"></div>
       <button class="btn primary block" id="preset-save" data-i="presets.save">Save preset</button>
+      <button type="button" class="btn small" id="preset-cancel" data-i="presets.cancel" hidden>Cancel</button>
     </details>
   </div>
 

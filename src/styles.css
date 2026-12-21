@@ -160,8 +160,10 @@ html.modal-open,body.modal-open{overflow:hidden;touch-action:none}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .preset{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 12px;border-radius:16px;background:var(--field);margin-bottom:8px}
 .preset div{min-width:0}.preset b{display:block}.preset small{display:block;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.newp summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+.newp summary{list-style:none;min-height:46px;display:flex;align-items:center;padding:0 16px;border:1px solid var(--edge);border-radius:var(--r-field);background:var(--field);font-weight:700;cursor:pointer}
+.newp summary::-webkit-details-marker{display:none}
 .newp .in{margin:4px 0}.newp .btn{margin-top:8px}
+.newp .preset-cat-note{margin:0}
 .log{max-height:140px;overflow:auto;overscroll-behavior:contain;background:var(--field);border-radius:var(--r-field);padding:10px;line-height:1.6}
 
 .lightbox{position:fixed;inset:0;z-index:80;background:var(--lb);-webkit-backdrop-filter:blur(28px) saturate(160%);backdrop-filter:blur(28px) saturate(160%);opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
@@ -275,5 +277,7 @@ a {
 .preset .pin svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 .preset .pin.on{color:var(--accent)}.preset .pin.on svg{fill:currentColor}
 .preset>div{flex:1}
+.preset-actions{display:flex;align-items:center;gap:4px;flex:none}
+.preset-actions .btn.small{padding:0 9px}
 .ro-pill{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:var(--r-pill);border:1px solid var(--edge);background:var(--field);color:var(--dim);font-size:11px;font-weight:600}
 .preview-none{text-align:center}

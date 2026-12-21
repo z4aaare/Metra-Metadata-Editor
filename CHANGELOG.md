@@ -2,6 +2,11 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.5.1] - 2026-12-21
+
+### Improved
+- Presets can now be edited in place without creating duplicates. The preset form is clearly presented as **+ New preset**, and its category explains which file types display the preset.
+
 ## [0.5.0] - 2026-12-21
 
 Complete Media Engine, Raw Tag Editor and Smart Presets. `versionCode` 5000, `identifier` (`dev.metra.editor`) unchanged.
