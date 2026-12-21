@@ -2,6 +2,12 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.6.1] - 2026-12-22
+
+### Improved
+- **Lightbox & Batch preview polish.** A single tap fades the zoom controls and Batch info panel; double-tap zoom and pinch / pan gestures remain distinct. Batch previews use the same full-screen image sizing as regular previews, and the bottom dock fades while the Lightbox is open.
+- Android `VIEW`, `SEND` and `SEND_MULTIPLE` intent filters now also accept `video/*`, including multi-video sharing to Batch.
+
 ## [0.6.0] - 2026-12-22
 
 Smart Batch & Multi-File Flow. `versionCode` 6000, `identifier` (`dev.metra.editor`) unchanged.

@@ -71,6 +71,10 @@ function hideNow() {
   const closed = overlay;
   $(overlay).classList.remove("show");
   $("scrim").classList.remove("show");
+  if (closed === "lightbox") {
+    document.body.classList.remove("lb-open");
+    lbCancelPendingTap();
+  }
   setModalOpen(false);
   overlay = null;
   if (closed === "sheet-presets") renderBatchPresets();
@@ -79,6 +83,11 @@ function hideNow() {
 function showOverlay(id) {
   if (overlay) { hideNow(); history.replaceState({ o: id }, ""); } else history.pushState({ o: id }, "");
   overlay = id;
+  if (id === "lightbox") {
+    lbCancelPendingTap();
+    $("lightbox").classList.remove("lb-clean");
+    document.body.classList.add("lb-open");
+  }
   $(id).classList.add("show");
   setModalOpen(true);
   if (id !== "lightbox") $("scrim").classList.add("show");
@@ -486,7 +495,17 @@ async function loadPreview() {
 }
 
 /* lightbox: zoom is always anchored at the pinch midpoint / cursor / tap, relative to the stage centre */
-const LB = { s: 1, x: 0, y: 0, mx: 0, my: 0, pts: new Map(), d0: 0, s0: 1 };
+const LB = { s: 1, x: 0, y: 0, mx: 0, my: 0, pts: new Map(), d0: 0, s0: 1, tap: null };
+let lbPendingTap = null;
+function lbCancelPendingTap() {
+  if (lbPendingTap) clearTimeout(lbPendingTap.timer);
+  lbPendingTap = null;
+  LB.tap = null;
+}
+function lbSingleTap() { $("lightbox").classList.toggle("lb-clean"); }
+function lbDoubleTap(x, y) {
+  if (LB.s > 1) { LB.s = 1; lbApply(); } else lbZoomAt(2.5, x, y);
+}
 function lbApply() {
   LB.s = clamp(LB.s, 1, 6);
   const img = $("lb-img"), stage = $("lb-stage");
@@ -512,7 +531,7 @@ function lbZoomAt(nextS, cx, cy) {
 const lbCenter = () => { const r = $("lb-stage").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 $("preview").addEventListener("click", () => {
   if (!S.full) return;
-  $("lightbox").classList.remove("lb-batch", "lb-noimg"); $("lb-panel").hidden = true; $("lb-tile").hidden = true; $("lb-img").hidden = false;
+  $("lightbox").classList.remove("lb-batch", "lb-noimg", "lb-clean"); $("lb-panel").hidden = true; $("lb-tile").hidden = true; $("lb-img").hidden = false;
   $("lb-img").src = S.full; LB.s = 1; lbApply(); showOverlay("lightbox");
 });
 $("lb-close").addEventListener("click", closeOverlay);
@@ -524,12 +543,29 @@ const pd = () => { const [a, b] = [...LB.pts.values()]; return Math.hypot(a[0] -
 const pmid = () => { const [a, b] = [...LB.pts.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
 lbs.addEventListener("pointerdown", (e) => {
   lbs.setPointerCapture(e.pointerId);
+  if (!LB.pts.size) {
+    const tap = { x: e.clientX, y: e.clientY, prior: null, moved: false };
+    if (lbPendingTap) {
+      const dt = Date.now() - lbPendingTap.time;
+      if (dt <= 320 && Math.hypot(e.clientX - lbPendingTap.x, e.clientY - lbPendingTap.y) <= 32) {
+        clearTimeout(lbPendingTap.timer);
+        tap.prior = lbPendingTap;
+        lbPendingTap = null;
+      }
+    }
+    LB.tap = tap;
+  }
   LB.pts.set(e.pointerId, [e.clientX, e.clientY]);
-  if (LB.pts.size === 2) { LB.d0 = pd(); LB.s0 = LB.s; [LB.mx, LB.my] = pmid(); }
+  if (LB.pts.size === 2) {
+    if (LB.tap && LB.tap.prior) lbSingleTap();
+    LB.tap = null;
+    LB.d0 = pd(); LB.s0 = LB.s; [LB.mx, LB.my] = pmid();
+  }
 });
 lbs.addEventListener("pointermove", (e) => {
   const prev = LB.pts.get(e.pointerId);
   if (!prev) return;
+  if (LB.tap && LB.pts.size === 1 && Math.hypot(e.clientX - LB.tap.x, e.clientY - LB.tap.y) > 8) LB.tap.moved = true;
   LB.pts.set(e.pointerId, [e.clientX, e.clientY]);
   if (LB.pts.size === 2) {
     const [mx, my] = pmid();
@@ -541,8 +577,26 @@ lbs.addEventListener("pointermove", (e) => {
   }
   if (LB.s > 1) { LB.x += e.clientX - prev[0]; LB.y += e.clientY - prev[1]; lbApply(); }
 });
-["pointerup", "pointercancel"].forEach((n) => lbs.addEventListener(n, (e) => LB.pts.delete(e.pointerId)));
-lbs.addEventListener("dblclick", (e) => { if (LB.s > 1) { LB.s = 1; lbApply(); } else lbZoomAt(2.5, e.clientX, e.clientY); });
+lbs.addEventListener("pointerup", (e) => {
+  const tap = LB.tap;
+  const isSinglePointer = LB.pts.size === 1 && LB.pts.has(e.pointerId);
+  LB.pts.delete(e.pointerId);
+  if (!isSinglePointer || !tap) return;
+  LB.tap = null;
+  if (tap.moved) { if (tap.prior) lbSingleTap(); return; }
+  if (tap.prior) { lbDoubleTap(e.clientX, e.clientY); return; }
+  const pending = { x: e.clientX, y: e.clientY, time: Date.now(), timer: null };
+  pending.timer = setTimeout(() => {
+    if (lbPendingTap === pending) { lbPendingTap = null; lbSingleTap(); }
+  }, 320);
+  lbPendingTap = pending;
+});
+lbs.addEventListener("pointercancel", (e) => {
+  const tap = LB.tap;
+  LB.pts.delete(e.pointerId);
+  LB.tap = null;
+  if (tap && tap.prior) lbSingleTap();
+});
 lbs.addEventListener("wheel", (e) => { e.preventDefault(); lbZoomAt(LB.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
 $("btn-maps").addEventListener("click", () => {
   const g = S.info.gps;
@@ -981,7 +1035,7 @@ function pvRevoke() {
 }
 function pvClose() {
   PV.tok++; PV.i = -1; pvRevoke();
-  $("lightbox").classList.remove("lb-batch", "lb-noimg");
+  $("lightbox").classList.remove("lb-batch", "lb-noimg", "lb-clean");
   $("lb-panel").hidden = true; $("lb-tile").hidden = true; $("lb-img").hidden = false;
   backend.invoke("cmd_peek_clear").catch(() => {});
 }
@@ -1029,9 +1083,10 @@ async function openBatchPreview(i) {
   if (i < 0 || i >= B.files.length) return;
   const tok = ++PV.tok, first = PV.i < 0;
   PV.i = i;
+  lbCancelPendingTap();
   pvRevoke(); // every move to another file releases the previous image
   const lb = $("lightbox");
-  lb.classList.add("lb-batch"); lb.classList.remove("lb-noimg");
+  lb.classList.add("lb-batch"); lb.classList.remove("lb-noimg", "lb-clean");
   $("lb-img").hidden = true; $("lb-tile").hidden = true;
   $("lb-name").textContent = baseName(B.files[i]);
   $("lb-meta").innerHTML = `<div>${i + 1} / ${B.files.length}</div><div>${esc(t("lb.loading"))}</div>`;
