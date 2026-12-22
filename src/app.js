@@ -245,6 +245,7 @@ function showTab() {
   $$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
   $("p-batch").hidden = tab !== "batch";
+  moveDockPill(["details", "batch", "info"].indexOf(tab));
   if (tab === "batch") renderBatchPresets();
   $("empty").hidden = Boolean(S.info) || tab === "batch";
   updateDirty();
@@ -301,6 +302,7 @@ function renderDetails() {
   renderGpsState();
   $("btn-safe").hidden = !(i.writable && ["JPEG Image", "PNG Image", "WebP Image"].includes(fmt));
   $("safe-banner").hidden = !S.safe;
+  $("safe-note").hidden = $("btn-safe").hidden;
   renderPermBanner();
   $("clear-banner").hidden = !S.clear;
   $("groups").classList.toggle("cleared", S.clear);
@@ -1346,7 +1348,6 @@ async function checkIncoming() {
         if (S.info) resetFile();
         const dup = addBatchFiles(list);
         setTab("batch");
-        if (list.some((p) => /\.(jpe?g|png|webp|heic|dng|tiff?|mp4|mov)$/i.test(p))) offerPermission(true);
         if (!o.skipped) toast(dup ? t("batch.dupes", { n: dup }) : t("batch.incoming", { n: list.length }));
       });
     }
@@ -1400,7 +1401,9 @@ function loadRecent() {
   try { return JSON.parse(localStorage.getItem(RSTORE) || "[]").filter((r) => r && r.src && r.name).slice(0, 8); } catch { return []; }
 }
 const saveRecent = (l) => { try { localStorage.setItem(RSTORE, JSON.stringify(l.slice(0, 8))); } catch {} };
+const openedNow = new Set(); // content:// grants are only certain for the session that picked them
 function addRecent(src, name) {
+  openedNow.add(src);
   if (recentOn()) saveRecent([{ src, name, fmt: fmtName(), size: S.info.properties.size_bytes, gps: ["image", "video"].includes(mediaKind()) ? (S.info.gps ? "yes" : permMissing() ? "unknown" : "no") : null }, ...loadRecent().filter((r) => r.src !== src)]);
 }
 function patchRecent(src, patch, tok) {
@@ -1415,7 +1418,7 @@ async function smallThumb(blob) {
 function renderRecent() {
   const l = recentOn() ? loadRecent() : [];
   $("recent").hidden = !l.length;
-  $("recent-list").innerHTML = l.map((r, i) => `<button type="button" class="btn small" data-recent="${i}">${esc(r.name)}</button>`).join("");
+  $("recent-list").innerHTML = l.map((r, i) => `<button type="button" class="btn small" data-recent="${i}"><span>${esc(r.name)}</span>${r.src.startsWith("content:") && !openedNow.has(r.src) ? `<small>${esc(t("recent.temp"))}</small>` : ""}</button>`).join("");
 }
 let pressTimer, pressAt, longPressed = false;
 const cancelPress = () => clearTimeout(pressTimer);
@@ -1473,9 +1476,10 @@ function renderPermBanner() {
   if (gpsRead && overlay === "sheet-perm") closeOverlay();
   $("perm-banner").hidden = gpsRead || !(permMissing() && ["image", "video"].includes(mediaKind()));
 }
-function offerPermission(batch) {
-  if (!permMissing() || (S.info && S.info.gps) || localStorage.getItem("metra_perm_never") || overlay) return;
-  if (batch || ["image", "video"].includes(mediaKind())) showOverlay("sheet-perm");
+let permAsked = false; // at most one prompt per session
+function offerPermission() {
+  if (permAsked || !permMissing() || (S.info && S.info.gps) || localStorage.getItem("metra_perm_never") || overlay) return;
+  if (["image", "video"].includes(mediaKind())) { permAsked = true; showOverlay("sheet-perm"); }
 }
 function enablePermission() {
   if (permPermanent) AB().openAppSettings(); else AB().requestMediaLocationPermission();
@@ -1585,3 +1589,63 @@ document.addEventListener("contextmenu", (e) => {
   if (tag === "INPUT" || tag === "TEXTAREA") return;
   e.preventDefault();
 });
+
+/* ---------- 0.8.0 motion: dock pill, accordions, sheet swipe ---------- */
+const calm = () => document.documentElement.dataset.fx === "lite" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+let dockAt = 0;
+function moveDockPill(i) {
+  const d = $("dock");
+  d.style.setProperty("--i", i);
+  if (i !== dockAt) {
+    $("view").style.setProperty("--dx", i > dockAt ? "10px" : "-10px");
+    if (!calm()) d.querySelector(".dock-pill").animate?.([{ scale: "1" }, { scale: "1.08 .92" }, { scale: "1" }], 340);
+  }
+  dockAt = i;
+}
+
+document.addEventListener("click", (e) => {
+  const sum = e.target.closest("summary"), d = sum?.parentElement;
+  if (!d) return;
+  e.preventDefault();
+  if (!d.querySelector(":scope > .acc")) {
+    const acc = document.createElement("div"), inner = document.createElement("div");
+    acc.className = "acc";
+    inner.append(...[...d.children].filter((c) => c !== sum));
+    acc.append(inner); d.append(acc);
+  }
+  clearTimeout(d.accTimer);
+  if (d.open && !d.classList.contains("closing")) {
+    d.classList.add("closing");
+    d.accTimer = setTimeout(() => { d.open = false; d.classList.remove("closing"); }, calm() ? 140 : 280);
+  } else {
+    if (!d.open) { d.classList.add("closing"); d.open = true; void d.offsetHeight; }
+    d.classList.remove("closing");
+  }
+});
+
+let drag = null;
+const dragY = (s, y) => (s.classList.contains("look") ? `translateY(calc(-50% + ${y}px))` : `translateY(${y}px)`);
+document.addEventListener("pointerdown", (e) => {
+  const handle = e.target.closest(".sheet > .grab, .sheet > h2");
+  if (!handle || drag || !e.isPrimary) return;
+  drag = { s: handle.parentElement, id: e.pointerId, y0: e.clientY, y: e.clientY, t: e.timeStamp, v: 0 };
+  handle.setPointerCapture(e.pointerId);
+  drag.s.style.transition = "none";
+});
+document.addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.v = (e.clientY - drag.y) / Math.max(1, e.timeStamp - drag.t);
+  drag.y = e.clientY; drag.t = e.timeStamp;
+  drag.s.style.transform = dragY(drag.s, Math.max(0, e.clientY - drag.y0));
+});
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { s, y0, y, v, t: last } = drag;
+  drag = null;
+  const dy = y - y0, flick = v > 0.6 && dy > 24 && e.timeStamp - last < 100;
+  const close = e.type === "pointerup" && overlay === s.id && (dy > s.offsetHeight * 0.28 || flick);
+  s.style.transition = s.style.transform = "";
+  if (close) { s.classList.remove("show"); closeOverlay(); }
+}
+document.addEventListener("pointerup", endDrag);
+document.addEventListener("pointercancel", endDrag);

@@ -2,6 +2,21 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.8.0] - 2026-12-22
+
+### Added
+- New AC-3 logo and launcher icon.
+- Sliding glass tab indicator, smooth expand/collapse, and swipe-down-to-dismiss bottom sheets.
+
+### Changed
+- Flatter visuals: tighter radii, no colored glows, more opaque top bar, tabular monospace for technical values.
+- Safe to Share now spells out what is removed and what is kept.
+- Recent marks items whose file access may have expired.
+
+### Fixed
+- Extra space above the content (safe-area inset applied twice).
+- The media location prompt appears at most once per session and no longer pops up when entering Batch.
+
 ## [0.7.2] - 2026-12-22
 
 ### Highlights (0.7.0–0.7.2)

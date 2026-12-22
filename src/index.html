@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.7.2" />
+  <meta name="app-version" content="0.8.0" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -81,6 +81,7 @@
           <button class="btn small" id="btn-sidecar" hidden data-i="bar.sidecar">XMP sidecar</button>
           <button class="btn small danger" id="btn-clear" data-i="bar.clear">Remove all</button>
         </div>
+        <p class="note safe-note" id="safe-note" data-i="safe.note" hidden></p>
       </div>
       <div class="card banner" id="clear-banner" hidden><span data-i="banner.clear">All metadata will be removed when you save.</span><button class="btn small" id="btn-clear-undo" data-i="undo">Undo</button></div>
       <div class="card banner" id="safe-banner" hidden><span data-i="safe.banner"></span><button class="btn small" id="btn-safe-undo" data-i="undo">Undo</button></div>
@@ -168,6 +169,7 @@
   <button class="fab btn primary" id="fab" hidden data-i="app.save">Save</button>
 
   <nav class="dock glass" id="dock" data-i-aria="tab.sections" aria-label="Sections">
+    <i class="dock-pill" aria-hidden="true"></i>
     <button data-tab="details" class="on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg><span data-i="tab.details">Details</span></button>
     <button data-tab="batch"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg><span data-i="tab.batch">Batch</span></button>
     <button data-tab="info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span data-i="tab.info">Info</span></button>
@@ -266,7 +268,7 @@
   </div>
 
   <div class="sheet glass look" id="sheet-look" role="dialog" aria-label="Preview">
-    <img id="look-img" alt="" hidden /><h2 id="look-name"></h2>
+    <i class="grab"></i><img id="look-img" alt="" hidden /><h2 id="look-name"></h2>
     <div id="look-rows"></div>
     <button class="btn block" id="look-close" data-i="lb.close">Close</button>
   </div>
