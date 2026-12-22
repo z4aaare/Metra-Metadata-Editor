@@ -1,6 +1,7 @@
 pub mod asf_avi;
 pub mod audio_meta;
 pub mod batch_zip;
+pub mod doc_meta;
 pub mod exif_write;
 pub mod fs_attrs;
 pub mod image_meta;
@@ -26,6 +27,8 @@ mod tests_042;
 mod tests_050;
 #[cfg(test)]
 mod tests_060;
+#[cfg(test)]
+mod tests_070;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -279,32 +282,6 @@ pub fn resolve_save_target(path: &Path, save_mode: &str) -> Result<PathBuf, Stri
     }
 }
 
-fn read_pdf_info(path: &Path) -> Vec<MetadataField> {
-    let mut fields = Vec::new();
-    let Ok(mut f) = File::open(path) else { return fields; };
-    let mut buf = vec![0u8; 262144];
-    let n = f.read(&mut buf).unwrap_or(0);
-    let text = String::from_utf8_lossy(&buf[..n]);
-    for key in ["Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate"] {
-        let needle = format!("/{key}(");
-        if let Some(idx) = text.find(&needle) {
-            let rest = &text[idx + needle.len()..];
-            if let Some(end) = rest.find(')') {
-                let val = rest[..end].trim().to_string();
-                if !val.is_empty() {
-                    fields.push(MetadataField {
-                        key: key.to_string(),
-                        value: val,
-                        category: "PDF Document".to_string(),
-                        editable: false, ..Default::default()
-                    });
-                }
-            }
-        }
-    }
-    fields
-}
-
 pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
     let path = Path::new(path_str);
     if !path.exists() {
@@ -318,6 +295,7 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
     let (mut raw_kind, mut raw_tags) = (String::new(), Vec::new());
 
     let fmt = properties.detected_format.as_str();
+    let mut read_only_doc = false;
     if fmt == "PNG Image" {
         metadata_format = "PNG eXIf / XMP / tEXt".to_string();
         match png::read_png(path) {
@@ -391,15 +369,22 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
             Err(e) => notes.push(format!("Parser note: {e}")),
         }
         notes.push("Read-only: writing this format is not supported yet.".to_string());
-    } else if fmt == "PDF Document" {
-        metadata_format = "PDF Info Dictionary".to_string();
-        fields = read_pdf_info(path);
+    } else if doc_meta::is_document(fmt) {
+        metadata_format = match fmt {
+            "PDF Document" => "PDF Info Dictionary",
+            f if f.starts_with("OpenDocument") => "OpenDocument meta.xml",
+            _ => "Office document properties",
+        }.to_string();
+        match doc_meta::read(path, fmt) {
+            Ok((f, n, writable)) => { fields = f; notes.extend(n); read_only_doc = !writable; }
+            Err(e) => { notes.push(e); read_only_doc = true; }
+        }
     } else {
         notes.push("No format-specific metadata for this file type. Use Info to see file details and change timestamps.".to_string());
     }
     if gps.is_some() { notes.push("GPS coordinates found.".to_string()); }
     registry::annotate(&mut fields);
-    let (writable, can_clear) = (write::can_write(fmt), write::can_clear(fmt));
+    let (writable, can_clear) = (write::can_write(fmt) && !read_only_doc, write::can_clear(fmt) && !read_only_doc);
     let can_strip_gps = write::can_strip_gps(fmt);
     let media = write::media_kind(fmt).to_string();
 

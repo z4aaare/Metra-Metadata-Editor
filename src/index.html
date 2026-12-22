@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.6.2" />
+  <meta name="app-version" content="0.7.0" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -38,13 +38,14 @@
     <section id="empty" class="empty card">
       <img class="empty-logo" src="logo.svg" alt="" />
       <h2 data-i="empty.title">Open a file</h2>
-      <p data-i="empty.text">Photos, RAW, audio, PDF or any file. Edits are made on a safe working copy.</p>
+      <p data-i="empty.text">Photos, RAW, audio, documents or any file. Edits are made on a safe working copy.</p>
       <button class="btn primary" id="btn-open-big" data-i="empty.choose">Choose file</button>
       <button class="btn" id="btn-batch-big" data-i="empty.batch">Edit several files</button>
       <p class="hint" data-i-html="empty.tip">Tip: for full GPS &amp; EXIF, pick from <b>Files → Internal storage</b> rather than Recent/Photos.</p>
       <div class="chips"><span data-i="empty.sample">or try a sample</span>
         <button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin" data-i="sample.bin">Binary</button>
       </div>
+      <div id="recent" hidden><h3 data-i="recent.title">Recent</h3><div id="recent-list"></div></div>
     </section>
 
     <!-- Details -->
@@ -71,15 +72,18 @@
         <button class="btn small danger block" id="btn-strip-gps" data-i="gps.remove">Remove location</button>
         <div class="banner inline" id="gps-banner" hidden><span data-i="banner.gps">Location will be removed when you save.</span><button class="btn small" id="btn-gps-undo" data-i="undo">Undo</button></div>
       </div>
+      <div class="card banner" id="perm-banner" hidden><span data-i="perm.banner">Media location is off</span><button class="btn small" id="perm-banner-btn" data-i="perm.enable">Enable</button></div>
       <div class="card bar">
         <div><h3 id="fmt-label" data-i="bar.details">Details</h3><p class="mono" id="fmt-sub"></p><span class="ro-pill" id="ro-badge" hidden data-i="ro.badge">Read-only</span></div>
         <div class="bar-actions">
+          <button class="btn small primary" id="btn-safe" data-i="safe.btn" hidden>Safe to Share</button>
           <button class="btn small" id="btn-presets" data-i="bar.presets">Presets</button>
           <button class="btn small" id="btn-sidecar" hidden data-i="bar.sidecar">XMP sidecar</button>
           <button class="btn small danger" id="btn-clear" data-i="bar.clear">Remove all</button>
         </div>
       </div>
       <div class="card banner" id="clear-banner" hidden><span data-i="banner.clear">All metadata will be removed when you save.</span><button class="btn small" id="btn-clear-undo" data-i="undo">Undo</button></div>
+      <div class="card banner" id="safe-banner" hidden><span data-i="safe.banner"></span><button class="btn small" id="btn-safe-undo" data-i="undo">Undo</button></div>
       <div id="groups"></div>
       <p class="note" id="notes"></p>
     </section>
@@ -171,9 +175,35 @@
   <div class="sheet glass" id="sheet-save" role="dialog" aria-label="Save">
     <i class="grab"></i><h2 data-i="save.title">Save changes</h2>
     <p class="note" id="save-sub"></p>
+    <ul class="changes" id="save-changes"></ul>
+    <p class="note" data-i="set.pattern">File name</p>
+    <div class="seg wide pattern-seg"><button type="button" data-pat="{name}_edited">_edited</button><button type="button" data-pat="{name}_clean">_clean</button><button type="button" data-pat="{name}_{date}">_date</button></div>
+    <p class="note dest" id="save-dest"></p>
     <button class="btn primary block" id="save-copy" data-i="save.copy">Save a copy</button>
     <button class="btn block" id="save-over" data-i="save.over">Overwrite original</button>
     <p class="note" data-i="save.note">A copy never touches your original file.</p>
+  </div>
+
+  <div class="sheet glass" id="sheet-confirm" role="dialog" aria-label="Confirm">
+    <i class="grab"></i><h2 data-i="confirm.title">Check before saving</h2>
+    <p class="note dest" id="confirm-sub"></p>
+    <button class="btn primary block" id="confirm-yes" data-i="confirm.yes">Continue</button>
+    <button class="btn block" id="confirm-no" data-i="confirm.no">Cancel</button>
+  </div>
+
+  <div class="sheet glass" id="sheet-done" role="dialog" aria-label="Saved">
+    <i class="grab"></i><h2 data-i="done.title">Saved</h2>
+    <p class="note dest" id="done-sub"></p>
+    <button class="btn primary block" id="done-share" data-i="done.share">Share</button>
+    <button class="btn block" id="done-copy" data-i="done.copy">Copy</button>
+    <button class="btn block" id="done-ok" data-i="done.ok">Done</button>
+  </div>
+
+  <div class="sheet glass" id="sheet-perm" role="dialog" aria-label="Photo location">
+    <i class="grab"></i><h2 data-i="perm.title">Read original photo location?</h2>
+    <p class="note" data-i="perm.text"></p>
+    <button class="btn primary block" id="perm-enable" data-i="perm.enable">Enable</button>
+    <button class="btn block" id="perm-later" data-i="perm.later">Later</button>
   </div>
 
   <div class="sheet glass" id="sheet-discard" role="dialog" aria-label="Unsaved changes">
@@ -208,6 +238,12 @@
     <h3 data-i="set.language">Language</h3>
     <div class="seg wide" id="lang-seg"><button data-l="auto" data-i="set.auto">Auto</button><button data-l="en">English</button><button data-l="id">Indonesia</button></div>
     <p class="note" data-i="set.langnote">Auto follows your phone's language.</p>
+    <div id="folder-set" hidden><h3 data-i="set.folder">Export folder</h3><p class="note" id="folder-name"></p>
+      <div class="chips left"><button type="button" class="chip" id="folder-pick" data-i="set.folder.pick">Choose folder</button><button type="button" class="chip" id="folder-reset" data-i="set.folder.reset">Reset to Documents/Metra</button></div></div>
+    <h3 data-i="set.pattern">File name</h3>
+    <div class="seg wide pattern-seg"><button type="button" data-pat="{name}_edited">_edited</button><button type="button" data-pat="{name}_clean">_clean</button><button type="button" data-pat="{name}_{date}">_date</button></div>
+    <label class="switch"><input type="checkbox" id="opt-recent" checked /><span class="track"></span><span data-i="set.recent">Remember recent files</span></label>
+    <div class="chips left"><button type="button" class="chip" id="recent-clear" data-i="set.recent.clear">Clear</button></div>
     <h3 data-i="set.samples">Samples</h3>
     <div class="chips left"><button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin" data-i="sample.bin">Binary</button></div>
     <h3 data-i="set.activity">Activity</h3>

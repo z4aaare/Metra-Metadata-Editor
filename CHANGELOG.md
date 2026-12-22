@@ -2,6 +2,25 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.7.0] - 2026-12-22
+
+### Added
+- Document metadata (read, edit, remove) for DOCX, XLSX, PPTX, ODT, ODS, ODP and PDF, plus a `Document` preset category.
+- "Safe to Share" preset for JPEG, PNG and WebP: removes location, device and serial information and hidden vendor data, keeps Date taken.
+- Two-step `ACCESS_MEDIA_LOCATION` prompt (shown only when a photo or video is opened) and a banner in Details.
+- Export folder setting (Android folder picker) and file name patterns `_edited`, `_clean`, `_date`.
+- Change summary before saving, and a "Saved" sheet with Share, Copy and Done.
+- Local recent-files list with an on/off switch and Clear.
+- Friendlier EN/ID error messages.
+
+### Changed
+- "Save a copy" and batch output now go to the export folder, by default `Documents/Metra` (batch used `Downloads/Metra`).
+
+### Limitations
+- Encrypted, signed or compressed-metadata PDFs are read-only, as are signed office documents.
+- Names inside comments and tracked changes, and metadata of pictures embedded in documents, are not removed.
+- Recent files may stop opening after the app restarts, because Android access to them can expire.
+
 ## [0.6.2] - 2026-12-22
 
 ### Fixed

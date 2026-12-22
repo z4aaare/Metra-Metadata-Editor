@@ -386,6 +386,14 @@ fn cmd_clear_metadata(app: AppHandle, path: String, make_backup: bool, save_mode
     inspect_file(&target.to_string_lossy())
 }
 
+/// "Safe to Share": removes location and device identity, keeps the date taken.
+#[tauri::command]
+fn cmd_safe_share(app: AppHandle, path: String) -> Result<FileInspection, String> {
+    let path = ensure_in_work_dir(&app, &path)?;
+    write::safe_share(&path)?;
+    inspect_file(&path.to_string_lossy())
+}
+
 /// Writes an XMP sidecar (`photo.xmp`) built from the working copy's fields to `dest`.
 #[tauri::command]
 fn cmd_export_sidecar(app: AppHandle, work_path: String, dest: String) -> Result<(), String> {
@@ -587,6 +595,7 @@ pub fn run() {
             cmd_save_raw_tags,
             cmd_strip_gps,
             cmd_clear_metadata,
+            cmd_safe_share,
             cmd_export_sidecar,
             cmd_session_save,
             cmd_session_load,

@@ -3,7 +3,8 @@
 
 Adds, idempotently:
   * VIEW / SEND / SEND_MULTIPLE intent filters for image/*, audio/* and video/*  ("Open with Metra", "Share to Metra", multi-file share -> Batch)
-  * MetraBridge.kt   - copies the incoming URI into the app cache while the grant is valid, saves/shares files
+  * MetraBridge.kt   - copies the incoming URI into the app cache while the grant is valid, saves/shares files,
+                       export folder (SAF tree or Documents/Metra), media-location permission
   * MetraFileProvider.kt + res/xml/metra_share_paths.xml - lets the share sheet read working copies
   * MainActivity.kt  - hands intents to the bridge and exposes it to the WebView as window.MetraAndroid
   * ACCESS_NETWORK_STATE permission + a connectivity callback, so the Location map can tell real internet from none
@@ -135,18 +136,22 @@ with open(os.path.join(xml_dir, "metra_share_paths.xml"), "w", encoding="utf-8")
 
 BRIDGE = r'''package __PKG__
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -368,28 +373,159 @@ class MetraBridge(private val activity: Activity) {
         } catch (e: Exception) { }
     }
 
-    /** Android 10+: copy into Downloads/Metra through MediaStore (no permission needed). Returns false if unavailable. */
+    // ---- media location permission (Android 10+) ----
+
     @JavascriptInterface
-    fun saveToDownloads(path: String, name: String, mime: String): Boolean {
-        if (Build.VERSION.SDK_INT < 29) return false
+    fun hasMediaLocationPermission(): Boolean = try {
+        Build.VERSION.SDK_INT < 29 ||
+            activity.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+    } catch (e: Exception) { false }
+
+    @JavascriptInterface
+    fun requestMediaLocationPermission() {
+        if (Build.VERSION.SDK_INT < 29) { permissionResult(true, false); return }
+        activity.runOnUiThread {
+            try {
+                activity.requestPermissions(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION), REQ_MEDIA_LOCATION)
+            } catch (e: Exception) { permissionResult(false, true) }
+        }
+    }
+
+    fun permissionResult(granted: Boolean, permanent: Boolean) = js("window.__metraPerm&&window.__metraPerm($granted,$permanent)")
+
+    @JavascriptInterface
+    fun openAppSettings() {
+        activity.runOnUiThread {
+            try {
+                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+            } catch (e: Exception) { }
+        }
+    }
+
+    private fun js(code: String) {
+        val w = web ?: return
+        w.post { w.evaluateJavascript(code, null) }
+    }
+
+    // ---- export folder: a SAF tree when chosen, otherwise Documents/Metra ----
+
+    private val prefs get() = activity.getSharedPreferences("metra", Context.MODE_PRIVATE)
+    private val savedUris = HashSet<String>()
+
+    @JavascriptInterface
+    fun pickExportFolder() {
+        activity.runOnUiThread {
+            try {
+                activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_EXPORT_FOLDER)
+            } catch (e: Exception) { js("window.__metraFolder&&window.__metraFolder()") }
+        }
+    }
+
+    fun folderPicked(uri: Uri?) {
+        if (uri == null) return
+        try {
+            activity.contentResolver.takePersistableUriPermission(uri, TREE_FLAGS)
+            if (prefs.getString("export_tree", null) != uri.toString()) releaseTree()
+            prefs.edit().putString("export_tree", uri.toString()).apply()
+        } catch (e: Exception) { }
+        js("window.__metraFolder&&window.__metraFolder()")
+    }
+
+    private fun releaseTree() {
+        val old = prefs.getString("export_tree", null) ?: return
+        try { activity.contentResolver.releasePersistableUriPermission(Uri.parse(old), TREE_FLAGS) } catch (e: Exception) { }
+    }
+
+    private fun exportTree(): Uri? = try {
+        prefs.getString("export_tree", null)?.let { Uri.parse(it) }?.takeIf { uri ->
+            activity.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+        }
+    } catch (e: Exception) { null }
+
+    private fun treeLabel(tree: Uri): String = try {
+        DocumentsContract.getTreeDocumentId(tree).substringAfter(':').ifEmpty { "/" }
+    } catch (e: Exception) { "?" }
+
+    /** "" means the default folder (Documents/Metra). */
+    @JavascriptInterface
+    fun exportFolder(): String = exportTree()?.let { treeLabel(it) } ?: ""
+
+    @JavascriptInterface
+    fun resetExportFolder() {
+        releaseTree()
+        prefs.edit().remove("export_tree").apply()
+    }
+
+    private fun savedResult(uri: Uri, name: String, folder: String, fallback: Boolean): String {
+        savedUris.add(uri.toString())
+        return JSONObject().put("uri", uri.toString()).put("name", name).put("folder", folder).put("fallback", fallback).toString()
+    }
+
+    /** Saves a working copy into the export folder. Returns JSON {uri,name,folder,fallback}, or "" if nothing could be written. */
+    @JavascriptInterface
+    fun saveToFolder(path: String, name: String, mime: String): String {
         val f = File(path)
-        if (!inCache(f)) return false
+        if (!inCache(f)) return ""
+        val type = if (mime.isBlank()) guess(name) else mime
+        val resolver = activity.contentResolver
+        val custom = prefs.getString("export_tree", null) != null
+        val tree = exportTree()
+        if (tree != null) {
+            var doc: Uri? = null
+            try {
+                val dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                val created = DocumentsContract.createDocument(resolver, dir, type, name) ?: throw IllegalStateException("not created")
+                doc = created
+                val out = resolver.openOutputStream(created) ?: throw IllegalStateException("no stream")
+                out.use { o -> f.inputStream().use { it.copyTo(o) } }
+                return savedResult(created, displayName(created), treeLabel(tree), false)
+            } catch (e: Exception) {
+                try { doc?.let { DocumentsContract.deleteDocument(resolver, it) } } catch (ignored: Exception) { }
+            }
+        }
+        if (Build.VERSION.SDK_INT < 29) return ""
+        var row: Uri? = null
         return try {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, if (mime.isBlank()) guess(name) else mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Metra")
+                put(MediaStore.MediaColumns.MIME_TYPE, type)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/Metra")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val resolver = activity.contentResolver
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
-            val out = resolver.openOutputStream(uri) ?: return false
+            val uri = resolver.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: return ""
+            row = uri
+            val out = resolver.openOutputStream(uri) ?: throw IllegalStateException("no stream")
             out.use { o -> f.inputStream().use { it.copyTo(o) } }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
-            true
-        } catch (e: Exception) { false }
+            savedResult(uri, displayName(uri), "Documents/Metra", custom)
+        } catch (e: Exception) {
+            try { row?.let { resolver.delete(it, null, null) } } catch (ignored: Exception) { }
+            ""
+        }
+    }
+
+    /** Shares a file written by saveToFolder in this session (no other URI is accepted). */
+    @JavascriptInterface
+    fun shareSaved(uri: String, mime: String) {
+        if (!savedUris.contains(uri)) return
+        activity.runOnUiThread {
+            try {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = if (mime.isBlank()) "*/*" else mime
+                    putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } catch (e: Exception) { }
+        }
+    }
+
+    companion object {
+        const val REQ_EXPORT_FOLDER = 7001
+        const val REQ_MEDIA_LOCATION = 7002
+        private const val TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
 '''
@@ -430,6 +566,19 @@ class MainActivity : TauriActivity() {{
         metra.attach(webView)
     }}
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {{
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != MetraBridge.REQ_MEDIA_LOCATION || permissions.isEmpty()) return
+        val granted = grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+        metra.permissionResult(granted, !granted && !shouldShowRequestPermissionRationale(permissions[0]))
+    }}
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {{
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == MetraBridge.REQ_EXPORT_FOLDER) metra.folderPicked(if (resultCode == RESULT_OK) data?.data else null)
+    }}
+
     override fun onDestroy() {{
         metra.detach()
         super.onDestroy()
@@ -439,7 +588,7 @@ class MainActivity : TauriActivity() {{
 for name, body in (("MetraBridge.kt", BRIDGE), ("MetraFileProvider.kt", PROVIDER)):
     with open(os.path.join(kt_dir, name), "w", encoding="utf-8") as f:
         f.write(body.replace("__PKG__", pkg))
-if "metra.attach" not in main_src or "flingScroll" not in main_src:
+if any(k not in main_src for k in ("metra.attach", "flingScroll", "onRequestPermissionsResult", "folderPicked")):
     open(main_path, "w", encoding="utf-8").write(MAIN)
     print("patched MainActivity.kt")
 print(f"Metra Android patch done for package {pkg}")

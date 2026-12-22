@@ -69,6 +69,7 @@ const cmds = {
     return inspectOf(f);
   },
   async cmd_strip_gps({ path }) { const f = files.get(path); delete f.exif.Latitude; delete f.exif.Longitude; delete f.exif.Altitude; return inspectOf(f); },
+  async cmd_safe_share({ path }) { const f = files.get(path); ["Latitude", "Longitude", "Altitude", "Camera maker", "Camera model", "Program name"].forEach((k) => delete f.exif[k]); return inspectOf(f); },
   async cmd_clear_metadata({ path }) { const f = files.get(path); f.exif = {}; f.text = []; return inspectOf(f); },
   async cmd_session_save({ json }) { window.__session = json; },
   async cmd_session_load() { return window.__session || null; },

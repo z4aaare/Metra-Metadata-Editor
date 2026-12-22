@@ -29,10 +29,10 @@ let backend = native;
 
 const S = {
   source: null, name: "", path: null, info: null, tab: "details", incoming: false,
-  clear: false, stripGps: false, orig: {}, full: null, scroll: {},
+  clear: false, stripGps: false, safe: false, orig: {}, full: null, scroll: {},
   cover: { source: null, remove: false, has: false, url: null },
 };
-const EXT = { "JPEG Image": "jpg", "PNG Image": "png", "MP3 Audio": "mp3", "M4A Audio": "m4a", "FLAC Audio": "flac", "Opus Audio": "opus", "Ogg Vorbis Audio": "ogg", "WAV Audio": "wav", "AIFF Audio": "aiff", "AAC Audio": "aac", "WMA Audio": "wma", "MP4 Video": "mp4", "M4V Video": "m4v", "QuickTime Video": "mov", "3GP Video": "3gp", "AVI Video": "avi", "WMV Video": "wmv", "ASF Media": "asf", "PDF Document": "pdf", "GIF Image": "gif", "WebP Image": "webp", "TIFF / RAW Image": "tif", "HEIC Image": "heic", "AVIF Image": "avif", "JPEG XL Image": "jxl" };
+const EXT = { "JPEG Image": "jpg", "PNG Image": "png", "MP3 Audio": "mp3", "M4A Audio": "m4a", "FLAC Audio": "flac", "Opus Audio": "opus", "Ogg Vorbis Audio": "ogg", "WAV Audio": "wav", "AIFF Audio": "aiff", "AAC Audio": "aac", "WMA Audio": "wma", "MP4 Video": "mp4", "M4V Video": "m4v", "QuickTime Video": "mov", "3GP Video": "3gp", "AVI Video": "avi", "WMV Video": "wmv", "ASF Media": "asf", "PDF Document": "pdf", "Word Document": "docx", "Excel Spreadsheet": "xlsx", "PowerPoint Presentation": "pptx", "OpenDocument Text": "odt", "OpenDocument Spreadsheet": "ods", "OpenDocument Presentation": "odp", "GIF Image": "gif", "WebP Image": "webp", "TIFF / RAW Image": "tif", "HEIC Image": "heic", "AVIF Image": "avif", "JPEG XL Image": "jxl" };
 const toLocalDt = (v) => (v ? v.replace(/^(\d{4}):(\d\d):(\d\d)[ T]/, "$1-$2-$3T").slice(0, 19) : "");
 const fromLocalDt = (v) => (v ? v.replace(/^(\d{4})-(\d\d)-(\d\d)T/, "$1:$2:$3 ").replace(/ (\d\d:\d\d)$/, " $1:00") : "");
 
@@ -50,10 +50,17 @@ function log(m) {
   logLines.unshift(`${new Date().toLocaleTimeString()}  ${m}`);
   logLines.length = Math.min(logLines.length, 40);
 }
+function friendly(m) {
+  if (/damaged or not supported/i.test(m)) return t("err.doc");
+  if (/document is (read-only|encrypted|signed)|metadata compressed/i.test(m)) return t("err.docro");
+  if (/permission|EACCES|SecurityException/i.test(m)) return t("err.perm");
+  if (/could not open file/i.test(m)) return t("err.uri");
+  return m;
+}
 function fail(e) {
   const m = String((e && e.message) || e || t("err.generic"));
   log(`Error: ${m}`);
-  toast(m, "err");
+  toast(friendly(m), "err");
 }
 async function busy(fn) {
   const t0 = setTimeout(() => $("busy").classList.add("show"), 180);
@@ -120,12 +127,9 @@ const localToIso = (v) => (v ? new Date(v).toISOString().slice(0, 19) : "");
 async function copyText(s) {
   try { await navigator.clipboard.writeText(s); toast(t("toast.copied")); } catch { toast(t("toast.nocopy"), "err"); }
 }
-function suggestName() {
-  let n = S.name || "file";
-  const ext = EXT[fmtName()];
-  if (!/\.[A-Za-z0-9]{1,5}$/.test(n) && ext) n += `.${ext}`;
-  return /\.[^.]+$/.test(n) ? n.replace(/(\.[^.]+)$/, "_edited$1") : `${n}_edited`;
-}
+const PATTERNS = ["{name}_edited", "{name}_clean", "{name}_{date}"];
+const pattern = () => { const p = localStorage.getItem("metra_pattern"); return PATTERNS.includes(p) ? p : PATTERNS[0]; };
+const suggestName = () => outName(S.name, fmtName());
 const backupOn = () => !isAndroid && $("opt-backup").checked;
 
 /* ---------- dirty tracking + crash-safe session ---------- */
@@ -135,7 +139,7 @@ const changedEls = () => $$("#groups .f.changed");
 function dirtyCount() {
   if (!S.info) return 0;
   const c = S.cover;
-  return changedEls().length + (S.clear ? 1 : 0) + (S.stripGps ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0) + rawDiff();
+  return changedEls().length + (S.safe ? 1 : 0) + (S.clear ? 1 : 0) + (S.stripGps ? 1 : 0) + (propsChanged() ? 1 : 0) + (c.source || c.remove ? 1 : 0) + rawDiff();
 }
 function updateDirty() {
   const n = dirtyCount();
@@ -149,7 +153,7 @@ let sessTimer;
 function snapshot() {
   if (!S.info || !S.path) return null;
   return {
-    v: 1, source: S.source, name: S.name, path: S.path, incoming: S.incoming, clear: S.clear, stripGps: S.stripGps, tab: S.tab === "batch" ? "details" : S.tab, at: Date.now(),
+    v: 1, source: S.source, name: S.name, path: S.path, incoming: S.incoming, clear: S.clear, stripGps: S.stripGps, safe: S.safe, tab: S.tab === "batch" ? "details" : S.tab, at: Date.now(),
     edits: changedEls().map((el) => [keyOf(el), el.value]).filter(([k]) => k),
     props: propsChanged() ? { m: $("in-mtime").value, a: $("in-atime").value, ro: $("in-ro").checked } : null,
   };
@@ -178,7 +182,7 @@ async function guarded(fn) {
   const n = dirtyCount();
   if (!n) return fn();
   $("discard-sub").textContent = plural("discard.n", n);
-  $("discard-yes").onclick = () => { closeOverlay(); S.clear = false; S.stripGps = false; fn(); };
+  $("discard-yes").onclick = () => { closeOverlay(); S.clear = false; S.stripGps = false; S.safe = false; fn(); };
   showOverlay("sheet-discard");
 }
 async function openFlow() {
@@ -193,18 +197,20 @@ async function openSource(src, incoming = false) {
   await busy(async () => {
     const imp = await backend.invoke("cmd_import_file", { source: src });
     S.source = src; S.name = imp.name; S.path = imp.path; S.incoming = incoming;
-    S.clear = false; S.stripGps = false; S.scroll = {};
+    S.clear = false; S.stripGps = false; S.safe = false; S.scroll = {};
     if (S.tab === "batch") S.tab = "details"; // a freshly opened file is shown in Details
     $("groups").textContent = ""; // a new file starts with default open/closed groups
     await refresh(true);
     saveSession(true);
     log(`Opened ${imp.name}`);
+    if (!incoming && !/metra_sample/.test(src)) addRecent(src, imp.name);
   });
+  offerPermission();
 }
 async function refresh(withPreview) {
   const y = window.scrollY;
   S.info = await backend.invoke("cmd_inspect_file", { path: S.path });
-  S.clear = false; S.stripGps = false;
+  S.clear = false; S.stripGps = false; S.safe = false;
   render();
   window.scrollTo(0, y);
   loadCover();
@@ -225,6 +231,7 @@ function render() {
     $("title").textContent = "Metra"; $("subtitle").textContent = t("app.subtitle");
   }
   renderRaw();
+  renderRecent();
   showTab();
 }
 function setTab(tab) {
@@ -293,6 +300,9 @@ function renderDetails() {
   $("btn-clear").hidden = !i.can_clear;
   $("btn-sidecar").hidden = !isRawFamily();
   renderGpsState();
+  $("btn-safe").hidden = !(i.writable && ["JPEG Image", "PNG Image", "WebP Image"].includes(fmt));
+  $("safe-banner").hidden = !S.safe;
+  renderPermBanner();
   $("clear-banner").hidden = !S.clear;
   $("groups").classList.toggle("cleared", S.clear);
   $("ro-badge").hidden = Boolean(i.writable) || !(i.fields || []).length;
@@ -707,32 +717,98 @@ async function applyEdits() {
     await inv("cmd_save_raw_tags", { tags, ...common });
   }
   if (S.stripGps && !S.clear) await inv("cmd_strip_gps", { makeBackup: false }); // queued "Remove location"
+  if (S.safe && !S.clear) await inv("cmd_safe_share", {});
   if (propsChanged()) await inv("cmd_update_properties", { modifiedIso: localToIso($("in-mtime").value), accessedIso: localToIso($("in-atime").value), readonly: $("in-ro").checked, saveMode: "replace" });
 }
+/* ---------- export folder, change summary, done sheet ---------- */
+const canFolder = () => Boolean(AB() && AB().saveToFolder);
+const folderName = () => (canFolder() && AB().exportFolder()) || "Documents/Metra";
+/** Saves a working copy to the export folder; null when the bridge can't (desktop preview, Android < 10 without a chosen folder). */
+function saveToFolder(path, name, format) {
+  if (!canFolder()) return null;
+  const r = AB().saveToFolder(path, name, mimeFor(format));
+  if (!r) return null;
+  const o = JSON.parse(r);
+  if (o.fallback) toast(t("save.fallback"), "err");
+  return o;
+}
+function changeList() {
+  const out = [];
+  if (S.clear) out.push(t("ch.clear"));
+  if (S.safe) out.push(t("ch.safe"));
+  if (S.stripGps) out.push(t("ch.gps"));
+  if (!S.clear) changedEls().forEach((el) => out.push(`${tf(keyOf(el))}: ${el.value ? el.value.slice(0, 80) : t("ch.removed")}`));
+  if (S.cover.source || S.cover.remove) out.push(t("ch.cover"));
+  if (propsChanged()) out.push(t("ch.times"));
+  if (rawDiff()) out.push(t("ch.raw", { n: rawDiff() }));
+  return out;
+}
+function renderPattern() {
+  $$(".pattern-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.pat === pattern()); b.setAttribute("aria-pressed", b.dataset.pat === pattern()); });
+  if (!S.info) return;
+  const name = suggestName();
+  const lines = [canFolder() ? t("save.dest", { name, folder: folderName() }) : t("save.destpick", { name })];
+  if (!S.incoming) lines.push(t("save.destover", { name: S.name }));
+  $("save-dest").textContent = lines.join("\n");
+}
+$$(".pattern-seg").forEach((seg) => seg.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  localStorage.setItem("metra_pattern", b.dataset.pat);
+  renderPattern(); updateBatchUi();
+}));
+let done = null;
+function showDone(name, folder, share) {
+  done = { text: folder ? `${name}\n${folder}` : name, share };
+  $("done-sub").textContent = done.text;
+  $("done-share").hidden = !(share && AB());
+  showOverlay("sheet-done");
+}
+$("done-share").addEventListener("click", () => done.share());
+$("done-copy").addEventListener("click", () => copyText(done.text.replace("\n", " — ")));
+$("done-ok").addEventListener("click", closeOverlay);
+
 async function doSave(mode) {
   closeOverlay();
+  await sleep(60); // let the history entry of the closing sheet pop before another sheet opens
   try {
+    let saved = null;
     await busy(async () => {
+      const name = suggestName(), format = fmtName();
       let dest = S.source;
-      if (mode === "copy") {
-        dest = await backend.pickSave(suggestName());
+      if (mode === "copy" && !canFolder()) {
+        dest = await backend.pickSave(name);
         if (!dest) { toast(t("save.cancel")); return; }
       }
       await applyEdits();
-      try {
-        await backend.invoke("cmd_export_file", { workPath: S.path, dest, makeBackup: mode === "overwrite" && backupOn() });
-      } catch (e) {
-        if (mode !== "overwrite" || !String(S.source).startsWith("content://")) throw e;
-        toast(t("save.readonlyuri"), "err");
-        const d2 = await backend.pickSave(suggestName());
-        if (!d2) { await refresh(false); return; }
-        await backend.invoke("cmd_export_file", { workPath: S.path, dest: d2, makeBackup: false });
+      const exportTo = (d, backup) => backend.invoke("cmd_export_file", { workPath: S.path, dest: d, makeBackup: backup });
+      const shareWork = () => AB().share(S.path, mimeFor(format));
+      if (mode === "copy" && canFolder()) {
+        const o = saveToFolder(S.path, name, format);
+        if (o) saved = [o.name, o.folder, () => AB().shareSaved(o.uri, mimeFor(format))];
+        else {
+          const d = await backend.pickSave(name); // Android < 10, or the folder could not be written
+          if (!d) { await refresh(false); return; }
+          await exportTo(d, false);
+          saved = [name, "", shareWork];
+        }
+      } else {
+        try {
+          await exportTo(dest, mode === "overwrite" && backupOn());
+          saved = [mode === "copy" ? name : S.name, "", shareWork];
+        } catch (e) {
+          if (mode !== "overwrite" || !String(S.source).startsWith("content://")) throw e;
+          toast(t("save.readonlyuri"), "err");
+          const d2 = await backend.pickSave(name);
+          if (!d2) { await refresh(false); return; }
+          await exportTo(d2, false);
+          saved = [name, "", shareWork];
+        }
       }
       await refresh(false);
       saveSession(true);
       log(`Saved (${mode})`);
-      toast(mode === "copy" ? t("save.copydone") : t("save.overdone"));
     });
+    if (saved) showDone(...saved);
   } catch (e) { fail(e); }
 }
 function openSave() {
@@ -741,6 +817,8 @@ function openSave() {
   $("save-sub").textContent = n ? plural("save.n", n) : t("save.none");
   $("save-over").hidden = S.incoming;
   if (S.incoming) $("save-sub").textContent += ` ${t("save.incoming")}`;
+  $("save-changes").innerHTML = changeList().map((c) => `<li>${esc(c)}</li>`).join("");
+  renderPattern();
   showOverlay("sheet-save");
 }
 $("fab").addEventListener("click", openSave);
@@ -751,6 +829,9 @@ $("discard-no").addEventListener("click", closeOverlay);
 function setClear(v) { S.clear = v; $("clear-banner").hidden = !v; $("groups").classList.toggle("cleared", v); updateDirty(); }
 $("btn-clear").addEventListener("click", () => setClear(true));
 $("btn-clear-undo").addEventListener("click", () => setClear(false));
+function setSafe(v) { S.safe = v; $("safe-banner").hidden = !v; updateDirty(); }
+$("btn-safe").addEventListener("click", () => setSafe(true));
+$("btn-safe-undo").addEventListener("click", () => setSafe(false));
 
 /* ---------- presets (stored locally) ---------- */
 const PRESET_FIELDS = {
@@ -758,11 +839,12 @@ const PRESET_FIELDS = {
   Image: ["Title", "Authors", "Subject", "Comments", "Tags", "Copyright", "Program name"],
   Audio: ["Title", "Authors", "Album", "Album artist", "Genre", "Year", "Conductor", "Mood", "Tags", "Comments", "Copyright"],
   Video: ["Title", "Authors", "Subject", "Comments", "Genre", "Year", "Copyright", "Program name"],
+  Document: ["Title", "Authors", "Subject", "Comments", "Tags", "Company", "Manager", "Program name"],
 };
 const ALIAS = { authors: ["author", "artist"], comments: ["comment"], "program name": ["software", "encoded by"], subject: ["description"], tags: ["keywords"] };
-/* Preset categories. "All" presets fit every file type. For 0.6.0 add "Document" here and `document: "Document"` to MEDIA_CAT. */
-const PRESET_CATS = ["All", "Image", "Audio", "Video"];
-const MEDIA_CAT = { image: "Image", audio: "Audio", video: "Video" };
+/* Preset categories. "All" presets fit every file type. */
+const PRESET_CATS = ["All", "Image", "Audio", "Video", "Document"];
+const MEDIA_CAT = { image: "Image", audio: "Audio", video: "Video", document: "Document" };
 const PSTORE = "metra_presets_v2";
 const fileCat = () => MEDIA_CAT[mediaKind()] || "All";
 function loadPresets() {
@@ -927,7 +1009,7 @@ $("raw-rows").addEventListener("click", (e) => {
 const B = { files: [], preset: null, clear: false, keep: new Set(), out: "files" };
 const KEEPS = ["gps", "serial", "date", "camera", "copyright", "rating"];
 const baseName = (p) => { const raw = String(p).split(/[\\/]/).pop().split("%2F").pop(); try { return decodeURIComponent(raw); } catch { return raw; } };
-const MIME = { "JPEG Image": "image/jpeg", "PNG Image": "image/png", "MP3 Audio": "audio/mpeg", "M4A Audio": "audio/mp4", "FLAC Audio": "audio/flac", "Opus Audio": "audio/opus", "Ogg Vorbis Audio": "audio/ogg", "WAV Audio": "audio/wav", "AIFF Audio": "audio/aiff", "AAC Audio": "audio/aac", "WMA Audio": "audio/x-ms-wma", "MP4 Video": "video/mp4", "M4V Video": "video/x-m4v", "QuickTime Video": "video/quicktime", "3GP Video": "video/3gpp", "AVI Video": "video/x-msvideo", "WMV Video": "video/x-ms-wmv", "ASF Media": "video/x-ms-asf", "PDF Document": "application/pdf", "GIF Image": "image/gif", "WebP Image": "image/webp", "TIFF / RAW Image": "image/tiff", "HEIC Image": "image/heic", "AVIF Image": "image/avif", "JPEG XL Image": "image/jxl" };
+const MIME = { "JPEG Image": "image/jpeg", "PNG Image": "image/png", "MP3 Audio": "audio/mpeg", "M4A Audio": "audio/mp4", "FLAC Audio": "audio/flac", "Opus Audio": "audio/opus", "Ogg Vorbis Audio": "audio/ogg", "WAV Audio": "audio/wav", "AIFF Audio": "audio/aiff", "AAC Audio": "audio/aac", "WMA Audio": "audio/x-ms-wma", "MP4 Video": "video/mp4", "M4V Video": "video/x-m4v", "QuickTime Video": "video/quicktime", "3GP Video": "video/3gpp", "AVI Video": "video/x-msvideo", "WMV Video": "video/x-ms-wmv", "ASF Media": "video/x-ms-asf", "PDF Document": "application/pdf", "Word Document": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Excel Spreadsheet": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "PowerPoint Presentation": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "OpenDocument Text": "application/vnd.oasis.opendocument.text", "OpenDocument Spreadsheet": "application/vnd.oasis.opendocument.spreadsheet", "OpenDocument Presentation": "application/vnd.oasis.opendocument.presentation", "GIF Image": "image/gif", "WebP Image": "image/webp", "TIFF / RAW Image": "image/tiff", "HEIC Image": "image/heic", "AVIF Image": "image/avif", "JPEG XL Image": "image/jxl" };
 const mimeFor = (format) => MIME[format] || ""; // "" lets the Android bridge guess from the file name
 function batchZipName() {
   const d = new Date(), z = (n) => String(n).padStart(2, "0");
@@ -1044,7 +1126,7 @@ function pvTile(info, i) {
   const p = info && info.properties, name = baseName(B.files[i]);
   const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(name) || [])[1] || (p && EXT[p.detected_format]) || "FILE";
   const kind = (info && info.media) || "other";
-  $("lb-tile").innerHTML = `<b>${esc(ext.toUpperCase())}</b><span>${esc(t(`lb.kind.${["image", "audio", "video"].includes(kind) ? kind : "other"}`))}</span>`;
+  $("lb-tile").innerHTML = `<b>${esc(ext.toUpperCase())}</b><span>${esc(t(`lb.kind.${["image", "audio", "video", "document"].includes(kind) ? kind : "other"}`))}</span>`;
   $("lb-img").hidden = true; $("lb-tile").hidden = false;
   $("lightbox").classList.add("lb-noimg");
 }
@@ -1116,12 +1198,14 @@ $("lb-del").addEventListener("click", () => {
   toast(t("batch.removed"));
   if (!B.files.length) closeOverlay(); else openBatchPreview(Math.min(PV.i, B.files.length - 1));
 });
-// Adds the extension when the source name has none (same rule as suggestName), then appends _edited.
+// Applies the chosen name pattern; the original extension is kept (or added from the format when the source has none).
 function outName(name, format) {
   let n = name || "file";
   const ext = EXT[format];
   if (!/\.[A-Za-z0-9]{1,5}$/.test(n) && ext) n += `.${ext}`;
-  return /\.[^.]+$/.test(n) ? n.replace(/(\.[^.]+)$/, "_edited$1") : `${n}_edited`;
+  const [, base, dot = ""] = /^(.*?)(\.[^.]*)?$/.exec(n);
+  const d = new Date(), date = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
+  return pattern().replace("{name}", () => base).replace("{date}", date) + dot;
 }
 const joinPath = (d, n) => `${d}${/\\/.test(d) ? "\\" : "/"}${n}`;
 $("batch-run").addEventListener("click", () => {
@@ -1130,25 +1214,30 @@ $("batch-run").addEventListener("click", () => {
   // Importing the batch replaces the working folder, so an open file (and its unsaved edits) has to go first.
   guarded(async () => {
     if (S.info) { resetFile(); S.tab = "batch"; showTab(); }
-    await runBatch(edits);
+    const names = B.files.slice(0, 3).map(baseName).join(", ") + (B.files.length > 3 ? ", …" : "");
+    const dest = B.out === "zip" ? batchZipName() : pattern();
+    $("confirm-sub").textContent = `${t("confirm.batch", { n: B.files.length, what: batchSummary() })}\n${names}\n${dest} → ${canFolder() ? folderName() : "…"}`;
+    $("confirm-yes").onclick = async () => { closeOverlay(); await sleep(60); runBatch(edits); };
+    showOverlay("sheet-confirm");
   });
 });
+$("confirm-no").addEventListener("click", closeOverlay);
 async function runBatch(edits) {
   const zip = B.out === "zip";
   const over = $("batch-over").checked && !isAndroid && !zip;
   try {
     let dir = null, zipDest = null;
     const zipName = batchZipName();
-    if (zip) { if (!AB()) { zipDest = await backend.pickSave(zipName); if (!zipDest) return; } }
-    else if (!over && !AB()) { dir = await backend.pickDir(); if (!dir) return; }
-    const lines = [];
+    if (zip) { if (!canFolder()) { zipDest = await backend.pickSave(zipName); if (!zipDest) return; } }
+    else if (!over && !canFolder()) { dir = await backend.pickDir(); if (!dir) return; }
+    const lines = [], shareLater = [];
+    let zipSaved = null;
     let okCount = 0, total = B.files.length;
     await busy(async () => {
       const imps = await backend.invoke("cmd_batch_import", { sources: B.files });
       const res = await backend.invoke("cmd_batch_apply", { paths: imps.map((i) => i.path), edits, clear: B.clear, keep: [...B.keep] });
       const good = [];
       res.forEach((r, i) => { if (r.ok) good.push({ ...r, source: B.files[i] }); else lines.push([r.name, r.message, false]); });
-      const shareLater = [];
       const label = $("busy").querySelector("span");
       if (zip) {
         // The archive is written by Rust straight to disk (streamed), then saved once like any other file.
@@ -1156,8 +1245,9 @@ async function runBatch(edits) {
           label.textContent = t("batch.zipping");
           try {
             const zp = await backend.invoke("cmd_batch_zip", { items: good.map((g) => ({ path: g.path, name: outName(g.name, g.format) })), zipName });
-            if (AB() && AB().saveToDownloads) {
-              if (!AB().saveToDownloads(zp, zipName, "application/zip")) {
+            if (canFolder()) {
+              zipSaved = saveToFolder(zp, zipName, "");
+              if (!zipSaved) {
                 if (!AB().shareMany) throw new Error(t("batch.failed"));
                 shareLater.push(zp); // Android < 10
               }
@@ -1175,8 +1265,8 @@ async function runBatch(edits) {
           if (over) {
             if (String(g.source).startsWith("content://")) throw new Error(t("save.readonlyuri"));
             await backend.invoke("cmd_export_file", { workPath: g.path, dest: g.source, makeBackup: backupOn() });
-          } else if (AB() && AB().saveToDownloads) {
-            if (!AB().saveToDownloads(g.path, target, mimeFor(g.format))) {
+          } else if (canFolder()) {
+            if (!saveToFolder(g.path, target, g.format)) {
               if (!AB().shareMany) throw new Error(t("batch.failed"));
               shareLater.push(g.path); // Android < 10: hand the edited copy to the share sheet instead
             }
@@ -1192,8 +1282,12 @@ async function runBatch(edits) {
     const box = $("batch-log");
     box.hidden = false;
     box.innerHTML = lines.map(([n, m, ok]) => `<div class="batch-item${ok ? "" : " bad"}"><span>${esc(n)}</span><span>${esc(m)}</span></div>`).join("");
-    toast(`${t("batch.done", { ok: okCount, n: total })}${okCount && !over && AB() ? " · " + t("batch.saved") : ""}`, okCount === total ? "" : "err");
+    toast(`${t("batch.done", { ok: okCount, n: total })}`, okCount === total ? "" : "err");
     log(`Batch: ${okCount}/${total}`);
+    if (okCount && !shareLater.length) {
+      const where = over ? "" : canFolder() ? (zipSaved ? zipSaved.folder : folderName()) : "";
+      showDone(zipSaved ? zipSaved.name : t("batch.done", { ok: okCount, n: total }), where, zipSaved ? () => AB().shareSaved(zipSaved.uri, "application/zip") : null);
+    }
   } catch (e) { fail(e); }
 }
 
@@ -1223,6 +1317,7 @@ async function checkIncoming() {
         if (S.info) resetFile();
         const dup = addBatchFiles(list);
         setTab("batch");
+        if (list.some((p) => /\.(jpe?g|png|webp|heic|dng|tiff?|mp4|mov)$/i.test(p))) offerPermission(true);
         if (!o.skipped) toast(dup ? t("batch.dupes", { n: dup }) : t("batch.incoming", { n: list.length }));
       });
     }
@@ -1242,6 +1337,7 @@ function restoreEdits(sess) {
   }
   if (sess.clear) setClear(true);
   if (sess.stripGps) setStripGps(true);
+  if (sess.safe) setSafe(true);
   if (sess.tab && sess.tab !== "batch") setTab(sess.tab);
   updateDirty();
 }
@@ -1250,7 +1346,7 @@ async function offerResume() {
   let sess;
   try { const j = await backend.invoke("cmd_session_load"); if (!j) return; sess = JSON.parse(j); } catch { return; }
   if (!sess || !sess.path) return;
-  const unsaved = (sess.edits && sess.edits.length) || sess.clear || sess.stripGps || sess.props;
+  const unsaved = (sess.edits && sess.edits.length) || sess.clear || sess.stripGps || sess.safe || sess.props;
   $("resume-sub").textContent = t("resume.sub", { name: sess.name }) + (unsaved ? ` ${t("resume.unsaved")}` : "");
   $("resume-yes").onclick = async () => {
     closeOverlay();
@@ -1268,8 +1364,74 @@ async function offerResume() {
   showOverlay("sheet-resume");
 }
 
+/* ---------- recent files (local only) ---------- */
+const RSTORE = "metra_recent";
+const recentOn = () => localStorage.getItem("metra_recent_on") !== "0";
+function loadRecent() {
+  try { return JSON.parse(localStorage.getItem(RSTORE) || "[]").filter((r) => r && r.src && r.name).slice(0, 8); } catch { return []; }
+}
+const saveRecent = (l) => { try { localStorage.setItem(RSTORE, JSON.stringify(l.slice(0, 8))); } catch {} };
+function addRecent(src, name) {
+  if (recentOn()) saveRecent([{ src, name }, ...loadRecent().filter((r) => r.src !== src)]);
+}
+function renderRecent() {
+  const l = recentOn() ? loadRecent() : [];
+  $("recent").hidden = !l.length;
+  $("recent-list").innerHTML = l.map((r, i) => `<button type="button" class="btn small" data-recent="${i}">${esc(r.name)}</button>`).join("");
+}
+$("recent-list").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-recent]"); if (!b) return;
+  const r = loadRecent()[Number(b.dataset.recent)]; if (!r) return;
+  try { await openSource(r.src); } catch (err) {
+    log(`Error: ${err}`);
+    saveRecent(loadRecent().filter((x) => x.src !== r.src));
+    renderRecent();
+    toast(t("recent.gone"), "err");
+  }
+});
+$("opt-recent").checked = recentOn();
+$("opt-recent").addEventListener("change", (e) => {
+  localStorage.setItem("metra_recent_on", e.target.checked ? "1" : "0");
+  if (!e.target.checked) localStorage.removeItem(RSTORE);
+  renderRecent();
+});
+$("recent-clear").addEventListener("click", () => { localStorage.removeItem(RSTORE); renderRecent(); });
+
+/* ---------- export folder setting ---------- */
+function renderFolder() {
+  $("folder-set").hidden = !canFolder();
+  if (canFolder()) $("folder-name").textContent = folderName();
+}
+$("folder-pick").addEventListener("click", () => AB().pickExportFolder());
+$("folder-reset").addEventListener("click", () => { AB().resetExportFolder(); renderFolder(); });
+window.__metraFolder = renderFolder;
+
+/* ---------- ACCESS_MEDIA_LOCATION: asked only when a photo or video is opened, never at launch ---------- */
+let permPermanent = false;
+const permMissing = () => { const b = AB(); return Boolean(b && b.hasMediaLocationPermission && !b.hasMediaLocationPermission()); };
+function renderPermBanner() {
+  $("perm-banner").hidden = !(permMissing() && ["image", "video"].includes(mediaKind()));
+}
+function offerPermission(batch) {
+  if (!permMissing() || localStorage.getItem("metra_perm_later") || overlay) return;
+  if (batch || ["image", "video"].includes(mediaKind())) showOverlay("sheet-perm");
+}
+function enablePermission() {
+  if (permPermanent) AB().openAppSettings(); else AB().requestMediaLocationPermission();
+}
+$("perm-enable").addEventListener("click", () => { closeOverlay(); enablePermission(); });
+$("perm-later").addEventListener("click", () => { localStorage.setItem("metra_perm_later", "1"); closeOverlay(); });
+$("perm-banner-btn").addEventListener("click", enablePermission);
+window.__metraPerm = (granted, permanent) => {
+  permPermanent = Boolean(permanent);
+  renderPermBanner();
+  if (granted) toast(t("perm.granted"));
+  else { toast(t("perm.denied"), "err"); if (permPermanent) AB().openAppSettings(); }
+};
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.info) renderPermBanner(); });
+
 /* ---------- settings, samples, wiring ---------- */
-$("btn-settings").addEventListener("click", () => { $("log").innerHTML = logLines.map(esc).join("<br>") || t("set.nothing"); showOverlay("sheet-settings"); });
+$("btn-settings").addEventListener("click", () => { $("log").innerHTML = logLines.map(esc).join("<br>") || t("set.nothing"); renderFolder(); renderPattern(); showOverlay("sheet-settings"); });
 $("opt-backup").checked = localStorage.getItem("metra_backup") !== "0";
 $("opt-backup").addEventListener("change", (e) => { try { localStorage.setItem("metra_backup", e.target.checked ? "1" : "0"); } catch {} });
 $("backup-row").hidden = isAndroid;
@@ -1279,7 +1441,7 @@ $$("[data-sample]").forEach((b) => b.addEventListener("click", () => {
 }));
 function resetFile() {
   if (S.full) URL.revokeObjectURL(S.full);
-  Object.assign(S, { source: null, name: "", path: null, info: null, full: null, clear: false, stripGps: false, scroll: {}, tab: "details", incoming: false });
+  Object.assign(S, { source: null, name: "", path: null, info: null, full: null, clear: false, stripGps: false, safe: false, scroll: {}, tab: "details", incoming: false });
   clearCover();
   $("preview").hidden = true; $("bg-img").classList.remove("on");
   $("map").removeAttribute("src"); delete $("map").dataset.loaded;
@@ -1320,6 +1482,8 @@ function applyLangUi() {
   render();
   if (isTagAudio()) renderCover();
   updateBatchUi();
+  renderPattern();
+  renderFolder();
 }
 $("lang-seg").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;

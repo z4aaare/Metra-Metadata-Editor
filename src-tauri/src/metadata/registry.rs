@@ -48,7 +48,7 @@ pub fn kind_of(key: &str, enum_keys: &HashMap<String, Vec<String>>) -> Kind {
     match key {
         "Rating" => Kind::Rating,
         "Tags" => Kind::Tags,
-        "Date taken" | "Date acquired" | "Media created" | "Media modified" => Kind::Date,
+        "Date taken" | "Date acquired" | "Media created" | "Media modified" | "Date created" | "Date modified" => Kind::Date,
         "Latitude" | "Longitude" | "Altitude" => Kind::Coordinate,
         "Cover" => Kind::Picture,
         "RatingPercent" | "Year" | "BPM" | "ISO speed" | "F-stop" | "Exposure bias" | "Focal length" | "Max aperture"

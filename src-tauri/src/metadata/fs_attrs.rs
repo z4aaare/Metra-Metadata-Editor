@@ -47,7 +47,10 @@ pub fn read_properties(path: &Path) -> Result<FileProperties, String> {
     let n = f.read(&mut header).map_err(|e| format!("Could not read header: {e}"))?;
     let slice = &header[..n];
 
-    let (detected_format, mime_type) = detect_magic(slice, &extension);
+    let (mut detected_format, mut mime_type) = detect_magic(slice, &extension);
+    if detected_format == "ZIP Archive" {
+        if let Some(doc) = crate::metadata::doc_meta::sniff_zip(path) { (detected_format, mime_type) = doc; }
+    }
     let magic_hex = hex::encode_upper(&slice[..n.min(16)]);
     let sha256 = compute_sha256(path)?;
 
