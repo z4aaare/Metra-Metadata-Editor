@@ -1,6 +1,6 @@
 [package]
 name = "metra"
-version = "0.6.1"
+version = "0.6.2"
 description = "Metadata & hex editor for Android and desktop"
 authors = ["Metra"]
 edition = "2021"
@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = "2"
+tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-opener = "2"

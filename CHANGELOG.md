@@ -2,6 +2,16 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.6.2] - 2026-12-22
+
+### Fixed
+- **Original GPS on Android 10+.** Request `ACCESS_MEDIA_LOCATION` and open shared `content://` image URIs with `MediaStore.setRequireOriginal` when available, falling back to the original URI if the request is unsupported or denied. This lets the original GPS metadata in JPG/DNG/RAW files remain readable.
+
+### Highlights (0.6.0–0.6.2)
+- Smart Batch with multi-file sharing, previews, metadata-cleaning keep options and ZIP output.
+- Lightbox and Batch preview polish, plus Android sharing support for `video/*`.
+- DNG/RAW preview support and broad image, audio and video metadata editing.
+
 ## [0.6.1] - 2026-12-22
 
 ### Improved

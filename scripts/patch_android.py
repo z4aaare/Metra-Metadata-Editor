@@ -115,12 +115,18 @@ if mf_with_video != mf:
     print("added video MIME types to intent filters")
 
 mf = open(manifest_path, encoding="utf-8").read()
-if "ACCESS_NETWORK_STATE" not in mf:
+permissions = []
+if "android.permission.ACCESS_NETWORK_STATE" not in mf:
+    permissions.append('<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />')
+if "android.permission.ACCESS_MEDIA_LOCATION" not in mf:
+    permissions.append('<uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />')
+if permissions:
     i = mf.find("<application")
     if i >= 0:
-        mf = mf[:i] + '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    ' + mf[i:]
+        mf = mf[:i] + "\n    ".join(permissions) + "\n    " + mf[i:]
         open(manifest_path, "w", encoding="utf-8").write(mf)
-        print("added ACCESS_NETWORK_STATE")
+        for permission in permissions:
+            print("added " + permission.split("ACCESS_")[-1].split('"')[0])
 
 xml_dir = os.path.join(root, "app/src/main/res/xml")
 os.makedirs(xml_dir, exist_ok=True)
@@ -230,7 +236,22 @@ class MetraBridge(private val activity: Activity) {
                         sub.mkdirs()
                         val name = safeName(displayName(uri))
                         val out = File(sub, name)
-                        val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException("no stream")
+                        val originalUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
+                            try {
+                                MediaStore.setRequireOriginal(uri)
+                            } catch (e: Exception) {
+                                uri
+                            }
+                        } else uri
+                        val input = if (originalUri == uri) {
+                            activity.contentResolver.openInputStream(uri)
+                        } else {
+                            try {
+                                activity.contentResolver.openInputStream(originalUri)
+                            } catch (e: Exception) {
+                                null
+                            } ?: activity.contentResolver.openInputStream(uri)
+                        } ?: throw IllegalStateException("no stream")
                         input.use { inp -> out.outputStream().use { o -> inp.copyTo(o) } }
                         files.put(JSONObject().put("path", out.absolutePath).put("name", name))
                     } catch (e: Exception) {
