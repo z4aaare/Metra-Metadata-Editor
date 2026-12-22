@@ -167,6 +167,7 @@ class MetraBridge(private val activity: Activity) {
     @Volatile private var state = "none" // none | pending | ready
     @Volatile private var ready: String? = null
     @Volatile private var web: WebView? = null
+    @Volatile private var lastUris: List<Uri> = emptyList()
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private val netPing = Runnable { web?.evaluateJavascript("window.__metraNet&&window.__metraNet()", null) }
 
@@ -226,6 +227,27 @@ class MetraBridge(private val activity: Activity) {
             else -> emptyList()
         }.distinctBy { it.toString() }.take(500)
         if (uris.isEmpty()) return
+        lastUris = uris
+        copyIncoming(uris, false)
+    }
+
+    /** Re-copies the last shared files (now with the original location) once the permission is granted. */
+    @JavascriptInterface
+    fun reloadIncoming(): Boolean {
+        val uris = lastUris
+        if (uris.isEmpty() || state != "none" || !hasMediaLocationPermission()) return false
+        copyIncoming(uris, true)
+        return true
+    }
+
+    /** Display name of a picked content URI, "" when unknown. */
+    @JavascriptInterface
+    fun fileName(uri: String): String = try {
+        val u = Uri.parse(uri)
+        if (u.scheme == "content") displayName(u) else ""
+    } catch (e: Exception) { "" }
+
+    private fun copyIncoming(uris: List<Uri>, reload: Boolean) {
         state = "pending"
         ready = null
         Thread {
@@ -239,8 +261,8 @@ class MetraBridge(private val activity: Activity) {
                     val sub = File(dir, i.toString()) // one folder per file: equal display names never overwrite each other
                     try {
                         sub.mkdirs()
-                        val name = safeName(displayName(uri))
-                        val out = File(sub, name)
+                        val name = displayName(uri)
+                        val out = File(sub, safeName(name))
                         val originalUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
                             try {
                                 MediaStore.setRequireOriginal(uri)
@@ -270,6 +292,7 @@ class MetraBridge(private val activity: Activity) {
                     .put("name", first?.getString("name") ?: "")
                     .put("files", files)
                     .put("skipped", skipped)
+                    .put("reload", reload)
                     .toString()
                 state = "ready"
             } catch (e: Exception) {
@@ -311,7 +334,7 @@ class MetraBridge(private val activity: Activity) {
     }
 
     private fun safeName(n: String): String {
-        val s = n.replace(Regex("[^A-Za-z0-9._ -]"), "_").takeLast(100).trim()
+        val s = n.replace(Regex("[^\\p{L}\\p{M}\\p{N}._ ()-]"), "_").takeLast(60).trim()
         return if (s.isEmpty()) "shared" else s
     }
 

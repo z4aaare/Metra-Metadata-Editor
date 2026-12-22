@@ -2,6 +2,22 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.7.1] - 2026-12-22
+
+### Added
+- Long-press a Recent item for a quick preview (thumbnail, name, format, size, location status).
+- Media location permission row in Settings, and "Don't ask again" on the prompt.
+- Copy and Copy all for custom tags.
+
+### Changed
+- The Raw tab is now a collapsible section in Info; the dock always has three tabs.
+- "Later" on the permission prompt now only dismisses it until the next photo or video.
+
+### Fixed
+- Files shared to Metra reload automatically once media location is allowed.
+- The title and Recent show the original file name.
+- Settings scrolls to the bottom and Activity is no longer squashed.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added

@@ -193,19 +193,19 @@ async function openFlow() {
     } catch (e) { fail(e); }
   });
 }
-async function openSource(src, incoming = false) {
+async function openSource(src, incoming = false, realName = "", reload = false) {
   await busy(async () => {
     const imp = await backend.invoke("cmd_import_file", { source: src });
-    S.source = src; S.name = imp.name; S.path = imp.path; S.incoming = incoming;
+    S.source = src; S.name = realName || AB()?.fileName?.(src) || imp.name; S.path = imp.path; S.incoming = incoming;
     S.clear = false; S.stripGps = false; S.safe = false; S.scroll = {};
     if (S.tab === "batch") S.tab = "details"; // a freshly opened file is shown in Details
     $("groups").textContent = ""; // a new file starts with default open/closed groups
     await refresh(true);
     saveSession(true);
-    log(`Opened ${imp.name}`);
-    if (!incoming && !/metra_sample/.test(src)) addRecent(src, imp.name);
+    log(`Opened ${S.name}`);
+    if (!incoming && !/metra_sample/.test(src)) addRecent(src, S.name);
   });
-  offerPermission();
+  if (!reload) offerPermission();
 }
 async function refresh(withPreview) {
   const y = window.scrollY;
@@ -244,7 +244,6 @@ function showTab() {
   const tab = S.tab;
   $$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
-  $("p-raw").hidden = !(S.info && S.info.raw_kind) || tab !== "raw";
   $("p-batch").hidden = tab !== "batch";
   if (tab === "batch") renderBatchPresets();
   $("empty").hidden = Boolean(S.info) || tab === "batch";
@@ -449,7 +448,7 @@ function addFieldRow(key = "", val = "") {
 
 function renderInfo() {
   const p = S.info.properties;
-  const rows = [[t("info.name"), p.file_name], [t("info.type"), p.detected_format], [t("info.mime"), p.mime_type], [t("info.size"), `${formatBytes(p.size_bytes)} (${p.size_bytes.toLocaleString()} B)`], [t("info.magic"), p.magic_hex || "—", "mono"], [t("info.sha"), p.sha256, "mono tap"]];
+  const rows = [[t("info.name"), S.name], [t("info.type"), p.detected_format], [t("info.mime"), p.mime_type], [t("info.size"), `${formatBytes(p.size_bytes)} (${p.size_bytes.toLocaleString()} B)`], [t("info.magic"), p.magic_hex || "—", "mono"], [t("info.sha"), p.sha256, "mono tap"]];
   $("props").innerHTML = rows.map(([k, v, c]) => `<div class="kvs"><span>${esc(k)}</span><b class="${c || ""}" ${c && c.includes("tap") ? 'data-copy="1"' : ""}>${esc(v)}</b></div>`).join("");
   S.orig = { m: isoToLocal(p.modified_iso), a: isoToLocal(p.accessed_iso), ro: p.readonly };
   $("in-mtime").value = S.orig.m; $("in-atime").value = S.orig.a; $("in-ro").checked = p.readonly;
@@ -500,6 +499,7 @@ async function loadPreview() {
     S.full = URL.createObjectURL(blob);
     $("preview-img").src = thumb;
     $("preview").hidden = false;
+    smallThumb(blob).then((u) => patchRecent(S.source, { thumb: u }, tok)).catch(() => {});
     $("bg-img").src = tiny; $("bg-img").classList.add("on");
   } catch { if (tok === previewTok) { $("preview").hidden = true; $("preview-none").hidden = !rawLike; } /* undecodable image: no preview */ }
 }
@@ -970,11 +970,11 @@ $("preset-cancel").addEventListener("click", () => {
 
 /* ---------- Raw Tag Editor: TXXX (ID3), Vorbis comments, MP4 freeform atoms, PNG text chunks ---------- */
 const rawOrig = () => (S.info && S.info.raw_kind ? S.info.raw_tags || [] : []);
-const rawRowHtml = (k, v) => `<div class="rrow"><input class="in rk" maxlength="${S.info && S.info.raw_kind === "PNG text" ? 79 : 120}" placeholder="${esc(t("raw.key"))}" aria-label="${esc(t("raw.key"))}" value="${esc(k)}" autocapitalize="off" autocomplete="off" spellcheck="false" /><textarea class="in rv" rows="1" placeholder="${esc(t("raw.value"))}" aria-label="${esc(t("raw.value"))}">${esc(v)}</textarea><button type="button" class="icon-btn rdel" aria-label="${esc(t("raw.del"))}">✕</button></div>`;
+const rawRowHtml = (k, v) => `<div class="rrow"><input class="in rk" maxlength="${S.info && S.info.raw_kind === "PNG text" ? 79 : 120}" placeholder="${esc(t("raw.key"))}" aria-label="${esc(t("raw.key"))}" value="${esc(k)}" autocapitalize="off" autocomplete="off" spellcheck="false" /><textarea class="in rv" rows="1" placeholder="${esc(t("raw.value"))}" aria-label="${esc(t("raw.value"))}">${esc(v)}</textarea><span class="rbtns"><button type="button" class="btn small rcopy">${esc(t("done.copy"))}</button><button type="button" class="icon-btn rdel" aria-label="${esc(t("raw.del"))}">✕</button></span></div>`;
 function renderRaw() {
   const on = Boolean(S.info && S.info.raw_kind);
-  $("dock-raw").hidden = !on;
-  if (!on) { if (S.tab === "raw") S.tab = "details"; return; }
+  $("raw-card").hidden = !on;
+  if (!on) { $("raw-rows").textContent = ""; return; }
   const kind = S.info.raw_kind, label = t(`raw.k.${kind}`);
   $("raw-kind").textContent = label === `raw.k.${kind}` ? kind : label;
   const l = rawOrig();
@@ -996,8 +996,11 @@ $("raw-add").addEventListener("click", () => {
   $("raw-empty").hidden = true;
   $("raw-rows").lastElementChild.querySelector(".rk").focus();
 });
+$("raw-copyall").addEventListener("click", () => copyText(rawCurrent().map(([k, v]) => `${k}: ${v}`).join("\n")));
 $("raw-rows").addEventListener("input", updateDirty);
 $("raw-rows").addEventListener("click", (e) => {
+  const c = e.target.closest(".rcopy");
+  if (c) { const r = c.closest(".rrow"); copyText(`${r.querySelector(".rk").value}: ${r.querySelector(".rv").value}`); return; }
   const d = e.target.closest(".rdel");
   if (!d) return;
   d.closest(".rrow").remove();
@@ -1304,13 +1307,18 @@ async function checkIncoming() {
     const o = JSON.parse(r);
     const list = Array.isArray(o.files) && o.files.length ? o.files.map((f) => f.path) : o.path ? [o.path] : [];
     if (!list.length && !o.skipped) return false;
+    const names = new Map((o.files || []).map((f) => [f.path, f.name]));
+    if (o.reload) { // same cache paths, now with the original location
+      if (S.incoming && list.includes(S.source)) guarded(async () => { try { await openSource(S.source, true, names.get(S.source), true); toast(t("perm.reloaded")); } catch (e) { fail(e); } });
+      return true;
+    }
     if (overlay) closeOverlay();
     // The bridge empties its incoming folder on every share, so queue entries from an earlier share are gone.
     B.files = B.files.filter((f) => !/[\\/]incoming[\\/]/.test(f));
     if (o.skipped) toast(t("batch.skipped", { n: o.skipped }), "err");
     if (!list.length) return true;
     if (list.length === 1) {
-      guarded(async () => { try { await openSource(list[0], true); setTab("details"); } catch (e) { fail(e); } });
+      guarded(async () => { try { await openSource(list[0], true, names.get(list[0]) || o.name); setTab("details"); } catch (e) { fail(e); } });
     } else {
       // 2+ files shared to Metra: straight into Batch
       guarded(async () => {
@@ -1338,7 +1346,7 @@ function restoreEdits(sess) {
   if (sess.clear) setClear(true);
   if (sess.stripGps) setStripGps(true);
   if (sess.safe) setSafe(true);
-  if (sess.tab && sess.tab !== "batch") setTab(sess.tab);
+  if (sess.tab && sess.tab !== "batch") setTab(sess.tab === "raw" ? "info" : sess.tab);
   updateDirty();
 }
 async function offerResume() {
@@ -1372,14 +1380,44 @@ function loadRecent() {
 }
 const saveRecent = (l) => { try { localStorage.setItem(RSTORE, JSON.stringify(l.slice(0, 8))); } catch {} };
 function addRecent(src, name) {
-  if (recentOn()) saveRecent([{ src, name }, ...loadRecent().filter((r) => r.src !== src)]);
+  if (recentOn()) saveRecent([{ src, name, fmt: fmtName(), size: S.info.properties.size_bytes, gps: ["image", "video"].includes(mediaKind()) ? (S.info.gps ? "yes" : permMissing() ? "unknown" : "no") : null }, ...loadRecent().filter((r) => r.src !== src)]);
+}
+function patchRecent(src, patch, tok) {
+  if (tok === previewTok) saveRecent(loadRecent().map((r) => (r.src === src ? { ...r, ...patch } : r)));
+}
+async function smallThumb(blob) {
+  const b = await createImageBitmap(blob), k = Math.min(1, 320 / Math.max(b.width, b.height));
+  const c = document.createElement("canvas"); c.width = Math.round(b.width * k) || 1; c.height = Math.round(b.height * k) || 1;
+  c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close();
+  return c.toDataURL("image/jpeg", 0.7);
 }
 function renderRecent() {
   const l = recentOn() ? loadRecent() : [];
   $("recent").hidden = !l.length;
   $("recent-list").innerHTML = l.map((r, i) => `<button type="button" class="btn small" data-recent="${i}">${esc(r.name)}</button>`).join("");
 }
+let pressTimer, pressAt, longPressed = false;
+const cancelPress = () => clearTimeout(pressTimer);
+function quickLook(r) {
+  $("look-img").hidden = !r.thumb;
+  if (r.thumb) $("look-img").src = r.thumb; else $("look-img").removeAttribute("src");
+  $("look-name").textContent = r.name;
+  const rows = [[t("info.type"), r.fmt || "—"], [t("info.size"), r.size != null ? formatBytes(r.size) : "—"], ["GPS", r.gps ? t(`look.gps.${r.gps}`) : "—"]];
+  $("look-rows").innerHTML = rows.map(([k, v]) => `<div class="kvs"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+  showOverlay("sheet-look");
+}
+$("recent-list").addEventListener("pointerdown", (e) => {
+  longPressed = false; cancelPress();
+  const b = e.target.closest("[data-recent]"), r = b && loadRecent()[Number(b.dataset.recent)];
+  if (!r) return;
+  pressAt = [e.clientX, e.clientY];
+  pressTimer = setTimeout(() => { longPressed = true; quickLook(r); }, 450);
+});
+$("recent-list").addEventListener("pointermove", (e) => { if (pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 10) cancelPress(); });
+["pointerup", "pointercancel", "pointerleave"].forEach((n) => $("recent-list").addEventListener(n, cancelPress));
+$("look-close").addEventListener("click", closeOverlay);
 $("recent-list").addEventListener("click", async (e) => {
+  if (longPressed) { longPressed = false; return; }
   const b = e.target.closest("[data-recent]"); if (!b) return;
   const r = loadRecent()[Number(b.dataset.recent)]; if (!r) return;
   try { await openSource(r.src); } catch (err) {
@@ -1413,25 +1451,45 @@ function renderPermBanner() {
   $("perm-banner").hidden = !(permMissing() && ["image", "video"].includes(mediaKind()));
 }
 function offerPermission(batch) {
-  if (!permMissing() || localStorage.getItem("metra_perm_later") || overlay) return;
+  if (!permMissing() || localStorage.getItem("metra_perm_never") || overlay) return;
   if (batch || ["image", "video"].includes(mediaKind())) showOverlay("sheet-perm");
 }
 function enablePermission() {
   if (permPermanent) AB().openAppSettings(); else AB().requestMediaLocationPermission();
 }
 $("perm-enable").addEventListener("click", () => { closeOverlay(); enablePermission(); });
-$("perm-later").addEventListener("click", () => { localStorage.setItem("metra_perm_later", "1"); closeOverlay(); });
+$("perm-later").addEventListener("click", closeOverlay);
+$("perm-never").addEventListener("click", () => {
+  try { localStorage.setItem("metra_perm_never", "1"); } catch {}
+  closeOverlay();
+  toast(t("perm.neverhint"), "err"); // "err" only for the longer display time
+});
 $("perm-banner-btn").addEventListener("click", enablePermission);
+function renderPermSetting() {
+  const has = Boolean(AB()?.hasMediaLocationPermission), off = permMissing();
+  $("perm-set").hidden = !has;
+  $("perm-state").textContent = t(off ? "perm.off" : "perm.on");
+  $("perm-set-btn").textContent = t(off ? "perm.enable" : "perm.manage");
+}
+$("perm-set-btn").addEventListener("click", () => (permMissing() ? enablePermission() : AB().openAppSettings()));
+let permWasMissing = permMissing();
+function syncPermission() {
+  const off = permMissing(), gained = permWasMissing && !off;
+  permWasMissing = off;
+  renderPermBanner(); renderPermSetting();
+  if (!gained) return;
+  if (AB()?.reloadIncoming?.()) checkIncoming(); else toast(t("perm.granted"));
+}
 window.__metraPerm = (granted, permanent) => {
   permPermanent = Boolean(permanent);
-  renderPermBanner();
-  if (granted) toast(t("perm.granted"));
-  else { toast(t("perm.denied"), "err"); if (permPermanent) AB().openAppSettings(); }
+  syncPermission();
+  if (!granted) { toast(t("perm.denied"), "err"); if (permPermanent) AB().openAppSettings(); }
 };
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.info) renderPermBanner(); });
+// also covers a grant made in the system settings screen
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncPermission(); });
 
 /* ---------- settings, samples, wiring ---------- */
-$("btn-settings").addEventListener("click", () => { $("log").innerHTML = logLines.map(esc).join("<br>") || t("set.nothing"); renderFolder(); renderPattern(); showOverlay("sheet-settings"); });
+$("btn-settings").addEventListener("click", () => { $("log").innerHTML = logLines.map(esc).join("<br>") || t("set.nothing"); renderFolder(); renderPattern(); renderPermSetting(); showOverlay("sheet-settings"); });
 $("opt-backup").checked = localStorage.getItem("metra_backup") !== "0";
 $("opt-backup").addEventListener("change", (e) => { try { localStorage.setItem("metra_backup", e.target.checked ? "1" : "0"); } catch {} });
 $("backup-row").hidden = isAndroid;
@@ -1484,6 +1542,7 @@ function applyLangUi() {
   updateBatchUi();
   renderPattern();
   renderFolder();
+  renderPermSetting();
 }
 $("lang-seg").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
