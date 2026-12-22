@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.7.1" />
+  <meta name="app-version" content="0.7.2" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -136,14 +136,6 @@
 
     <!-- Info -->
     <section id="p-info" class="panel" hidden>
-      <div class="card"><h3 data-i="info.file">File</h3><div id="props"></div></div>
-      <div class="card">
-        <div class="row-head"><h3 data-i="info.ts">Timestamps</h3><button class="btn small" id="btn-now" data-i="info.now">Set to now</button></div>
-        <label class="field"><span><i data-i="info.mod">Modified</i> <em data-i="info.local">(your local time)</em></span><input class="in" type="datetime-local" step="1" id="in-mtime" /></label>
-        <label class="field"><span><i data-i="info.acc">Accessed</i> <em data-i="info.local">(your local time)</em></span><input class="in" type="datetime-local" step="1" id="in-atime" /></label>
-        <label class="switch"><input type="checkbox" id="in-ro" /><span class="track"></span><span data-i="info.ro">Read-only</span></label>
-        <p class="note" id="ts-note"></p>
-      </div>
       <details class="card" id="raw-card" open hidden>
         <summary data-i="raw.title">Raw / Custom tags</summary>
         <p class="mono" id="raw-kind"></p>
@@ -152,6 +144,22 @@
         <p class="note" id="raw-empty" hidden data-i="raw.none">No custom tags yet.</p>
         <button type="button" class="btn small" id="raw-add" data-i="raw.add">+ Add tag</button>
         <button type="button" class="btn small" id="raw-copyall" data-i="raw.copyall">Copy all</button>
+      </details>
+      <div class="card"><h3 data-i="info.file">File</h3><div id="props"></div></div>
+      <div class="card">
+        <div class="row-head"><h3 data-i="info.ts">Timestamps</h3><button class="btn small" id="btn-now" data-i="info.now">Set to now</button></div>
+        <label class="field"><span><i data-i="info.mod">Modified</i> <em data-i="info.local">(your local time)</em></span><input class="in" type="datetime-local" step="1" id="in-mtime" /></label>
+        <label class="field"><span><i data-i="info.acc">Accessed</i> <em data-i="info.local">(your local time)</em></span><input class="in" type="datetime-local" step="1" id="in-atime" /></label>
+        <label class="switch"><input type="checkbox" id="in-ro" /><span class="track"></span><span data-i="info.ro">Read-only</span></label>
+        <p class="note" id="ts-note"></p>
+      </div>
+      <details class="card" id="hex-card" open>
+        <summary data-i="hex.title">Hex / header bytes</summary>
+        <div class="hex-head">
+          <span class="note" id="hex-size"></span>
+          <button type="button" class="btn small" id="hex-copy" data-i="hex.copy">Copy</button>
+        </div>
+        <pre class="hex-view mono" id="hex-view"></pre>
       </details>
     </section>
 

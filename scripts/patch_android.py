@@ -580,6 +580,9 @@ class MainActivity : TauriActivity() {{
         webView.addJavascriptInterface(metra, "MetraAndroid")
         webView.setOverScrollMode(android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS)
         webView.isVerticalScrollBarEnabled = false
+        webView.settings.setSupportZoom(false)
+        webView.settings.builtInZoomControls = false
+        webView.settings.displayZoomControls = false
         // EXPERIMENT (0.5.0): drop leftover fling velocity on touch-down so a double flick does not stack speed.
         // Self-contained on purpose: delete this listener to revert if it does not help on real devices.
         webView.setOnTouchListener {{ _, ev ->
@@ -611,7 +614,7 @@ class MainActivity : TauriActivity() {{
 for name, body in (("MetraBridge.kt", BRIDGE), ("MetraFileProvider.kt", PROVIDER)):
     with open(os.path.join(kt_dir, name), "w", encoding="utf-8") as f:
         f.write(body.replace("__PKG__", pkg))
-if any(k not in main_src for k in ("metra.attach", "flingScroll", "onRequestPermissionsResult", "folderPicked")):
+if any(k not in main_src for k in ("metra.attach", "flingScroll", "onRequestPermissionsResult", "folderPicked", "setSupportZoom")):
     open(main_path, "w", encoding="utf-8").write(MAIN)
     print("patched MainActivity.kt")
 print(f"Metra Android patch done for package {pkg}")

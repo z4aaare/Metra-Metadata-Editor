@@ -2,6 +2,19 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.7.2] - 2026-12-22
+
+### Highlights (0.7.0–0.7.2)
+- Android-only metadata editing for photos, RAW, audio, video and documents.
+- Improved Lightbox, Batch workflow, media-location handling and integrated Raw/Hex tools.
+- Safe copy/export, presets and multilingual EN/ID experience.
+
+### Changed
+- Disabled WebView UI zoom while preserving pinch and pan zoom in the photo Lightbox.
+- Hidden media-location permission prompts and banners when GPS is already readable.
+- Moved Raw / Custom tags to the top of Info and added a copyable Hex / header-byte view below Timestamps.
+- Updated Android WebView patch detection for older projects.
+
 ## [0.7.1] - 2026-12-22
 
 ### Added

@@ -43,7 +43,8 @@ function inspectOf(f) {
   const raw_kind = f.kind === "mp3" ? "TXXX" : f.kind === "png" ? "PNG text" : "";
   const raw_tags = f.kind === "mp3" ? (f.raw || []).map(([key, value]) => ({ key, value })) : f.kind === "png" ? f.text.filter(([k]) => !["Title", "Author", "Copyright", "Comment"].includes(k)).map(([key, value]) => ({ key, value })) : [];
   const caps = f.kind === "jpg" || f.kind === "png" ? { writable: true, can_strip_gps: true, can_clear: true } : f.kind === "mp3" ? { writable: true, can_strip_gps: false, can_clear: true } : { writable: false, can_strip_gps: false, can_clear: false };
-  return { ...caps, properties: { path: f.path, file_name: f.name, extension: "", size_bytes: b.length, detected_format: fmt[0], mime_type: fmt[1], magic_hex: [...b.slice(0, 16)].map((x) => x.toString(16).padStart(2, "0").toUpperCase()).join(""), sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", readonly: f.ro, created_iso: t, modified_iso: f.m, accessed_iso: f.a }, metadata_format: mf, fields, gps, notes, media, raw_kind, raw_tags };
+  const headerHex = [...b.slice(0, 64)].map((x) => x.toString(16).padStart(2, "0").toUpperCase()).join("");
+  return { ...caps, properties: { path: f.path, file_name: f.name, extension: "", size_bytes: b.length, detected_format: fmt[0], mime_type: fmt[1], magic_hex: headerHex.slice(0, 32), header_hex: headerHex, sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", readonly: f.ro, created_iso: t, modified_iso: f.m, accessed_iso: f.a }, metadata_format: mf, fields, gps, notes, media, raw_kind, raw_tags };
 }
 function canvasPng() {
   const c = document.createElement("canvas"); c.width = 640; c.height = 420;

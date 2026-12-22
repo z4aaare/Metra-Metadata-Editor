@@ -45,6 +45,7 @@ pub struct FileProperties {
     pub detected_format: String,
     pub mime_type: String,
     pub magic_hex: String,
+    pub header_hex: String,
     pub sha256: String,
     pub readonly: bool,
     pub created_iso: Option<String>,

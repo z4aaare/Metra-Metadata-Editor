@@ -453,7 +453,28 @@ function renderInfo() {
   S.orig = { m: isoToLocal(p.modified_iso), a: isoToLocal(p.accessed_iso), ro: p.readonly };
   $("in-mtime").value = S.orig.m; $("in-atime").value = S.orig.a; $("in-ro").checked = p.readonly;
   $("ts-note").textContent = isAndroid ? t("info.android") : "";
+  renderHex();
 }
+let hexCopyText = "";
+function renderHex() {
+  const hex = String((S.info && S.info.properties.header_hex) || (S.info && S.info.properties.magic_hex) || "").replace(/[^0-9A-Fa-f]/g, "").toUpperCase();
+  const bytes = hex.match(/.{1,2}/g) || [];
+  const lines = [];
+  for (let i = 0; i < bytes.length; i += 16) {
+    const chunk = bytes.slice(i, i + 16);
+    const hexPart = chunk.map((b, j) => j === 8 ? ` ${b}` : b).join(" ").padEnd(49, " ");
+    const ascii = chunk.map((b) => {
+      const n = parseInt(b, 16);
+      return n >= 32 && n <= 126 ? String.fromCharCode(n) : ".";
+    }).join("");
+    lines.push(`${i.toString(16).toUpperCase().padStart(8, "0")}  ${hexPart}  |${ascii}|`);
+  }
+  hexCopyText = lines.join("\n");
+  $("hex-view").textContent = hexCopyText || t("hex.empty");
+  $("hex-size").textContent = t("hex.bytes", { n: bytes.length });
+  $("hex-card").hidden = bytes.length === 0;
+}
+$("hex-copy").addEventListener("click", () => { if (hexCopyText) copyText(hexCopyText); else toast(t("toast.nocopy"), "err"); });
 $("props").addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (b) copyText(b.textContent); });
 ["in-mtime", "in-atime", "in-ro"].forEach((id) => $(id).addEventListener("input", updateDirty));
 $("btn-now").addEventListener("click", () => {
@@ -1448,10 +1469,12 @@ window.__metraFolder = renderFolder;
 let permPermanent = false;
 const permMissing = () => { const b = AB(); return Boolean(b && b.hasMediaLocationPermission && !b.hasMediaLocationPermission()); };
 function renderPermBanner() {
-  $("perm-banner").hidden = !(permMissing() && ["image", "video"].includes(mediaKind()));
+  const gpsRead = Boolean(S.info && S.info.gps);
+  if (gpsRead && overlay === "sheet-perm") closeOverlay();
+  $("perm-banner").hidden = gpsRead || !(permMissing() && ["image", "video"].includes(mediaKind()));
 }
 function offerPermission(batch) {
-  if (!permMissing() || localStorage.getItem("metra_perm_never") || overlay) return;
+  if (!permMissing() || (S.info && S.info.gps) || localStorage.getItem("metra_perm_never") || overlay) return;
   if (batch || ["image", "video"].includes(mediaKind())) showOverlay("sheet-perm");
 }
 function enablePermission() {

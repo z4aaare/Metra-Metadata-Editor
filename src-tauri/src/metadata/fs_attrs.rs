@@ -52,6 +52,7 @@ pub fn read_properties(path: &Path) -> Result<FileProperties, String> {
         if let Some(doc) = crate::metadata::doc_meta::sniff_zip(path) { (detected_format, mime_type) = doc; }
     }
     let magic_hex = hex::encode_upper(&slice[..n.min(16)]);
+    let header_hex = hex::encode_upper(&slice[..n.min(64)]);
     let sha256 = compute_sha256(path)?;
 
     Ok(FileProperties {
@@ -62,6 +63,7 @@ pub fn read_properties(path: &Path) -> Result<FileProperties, String> {
         detected_format: detected_format.to_string(),
         mime_type: mime_type.to_string(),
         magic_hex,
+        header_hex,
         sha256,
         readonly: meta.permissions().readonly(),
         created_iso: system_time_to_iso(meta.created()),
