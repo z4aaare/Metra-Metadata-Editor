@@ -353,6 +353,7 @@ class MetraBridge(private val activity: Activity) {
                     .put("reload", reload)
                     .toString()
                 state = "ready"
+                js("window.__metraIncoming&&window.__metraIncoming()")
             } catch (e: Exception) {
                 ready = null
                 state = "none"

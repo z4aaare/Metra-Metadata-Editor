@@ -2,6 +2,24 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.8.2] - 2026-12-23
+
+### Highlights (0.8.0–0.8.2)
+- New logo, flatter visuals, sliding selection pill with hold-and-drag.
+- Copy / paste metadata, strip templates, preset export / import, field search, app shortcuts.
+- Tidier Settings and tools, and more reliable Share to Metra.
+
+### Changed
+- Tidier copy / paste and Strip buttons.
+- Preset categories fit on one row; Settings is grouped into four sections.
+- Smooth zoom animation for the Lightbox buttons and double-tap.
+- Album cover opens in the Lightbox when tapped.
+- The location permission prompt notes that some files have no location data.
+
+### Fixed
+- The sliding pill no longer drifts outside its bar while held or dragged.
+- Sharing to Metra while it is already open loads the file the first time.
+
 ## [0.8.1] - 2026-12-23
 
 ### Added

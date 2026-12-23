@@ -539,9 +539,9 @@ function lbCancelPendingTap() {
 }
 function lbSingleTap() { $("lightbox").classList.toggle("lb-clean"); }
 function lbDoubleTap(x, y) {
-  if (LB.s > 1) { LB.s = 1; lbApply(); } else lbZoomAt(2.5, x, y);
+  if (LB.s > 1) { LB.s = 1; lbApply(true); } else lbZoomAt(2.5, x, y, true);
 }
-function lbApply() {
+function lbApply(smooth = false) {
   LB.s = clamp(LB.s, 1, 6);
   const img = $("lb-img"), stage = $("lb-stage");
   if (LB.s === 1) LB.x = LB.y = 0;
@@ -551,28 +551,32 @@ function lbApply() {
     LB.x = clamp(LB.x, -maxX, maxX);
     LB.y = clamp(LB.y, -maxY, maxY);
   }
+  img.classList.toggle("smooth", smooth); // only discrete zooms animate; fingers and wheel follow at once
   img.style.transform = `translate(${LB.x}px,${LB.y}px) scale(${LB.s})`;
   $("lb-zoom").textContent = `${Math.round(LB.s * 100)}%`;
 }
-function lbZoomAt(nextS, cx, cy) {
+function lbZoomAt(nextS, cx, cy, smooth) {
   const r = $("lb-stage").getBoundingClientRect();
   const fx = cx - (r.left + r.width / 2), fy = cy - (r.top + r.height / 2);
   const newS = clamp(nextS, 1, 6);
   LB.x = fx - (fx - LB.x) * (newS / LB.s);
   LB.y = fy - (fy - LB.y) * (newS / LB.s);
   LB.s = newS;
-  lbApply();
+  lbApply(smooth);
 }
 const lbCenter = () => { const r = $("lb-stage").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-$("preview").addEventListener("click", () => {
-  if (!S.full) return;
+function openLightbox(src) {
+  if (!src) return;
   $("lightbox").classList.remove("lb-batch", "lb-noimg", "lb-clean"); $("lb-panel").hidden = true; $("lb-tile").hidden = true; $("lb-img").hidden = false;
-  $("lb-img").src = S.full; LB.s = 1; lbApply(); showOverlay("lightbox");
-});
+  $("lb-img").src = src; LB.s = 1; lbApply(); showOverlay("lightbox");
+}
+$("preview").addEventListener("click", () => openLightbox(S.full));
+$("cover-img").addEventListener("click", () => openLightbox(S.cover.url));
+$("cover-img").addEventListener("keydown", (e) => { if (e.key === "Enter") openLightbox(S.cover.url); });
 $("lb-close").addEventListener("click", closeOverlay);
-$("lb-in").addEventListener("click", () => lbZoomAt(LB.s + 0.5, ...lbCenter()));
-$("lb-out").addEventListener("click", () => lbZoomAt(LB.s - 0.5, ...lbCenter()));
-$("lb-zoom").addEventListener("click", () => { LB.s = 1; lbApply(); });
+$("lb-in").addEventListener("click", () => lbZoomAt(LB.s + 0.5, ...lbCenter(), true));
+$("lb-out").addEventListener("click", () => lbZoomAt(LB.s - 0.5, ...lbCenter(), true));
+$("lb-zoom").addEventListener("click", () => { LB.s = 1; lbApply(true); });
 const lbs = $("lb-stage");
 const pd = () => { const [a, b] = [...LB.pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 const pmid = () => { const [a, b] = [...LB.pts.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
@@ -892,7 +896,7 @@ function presetsFor(filter, presets = loadPresets()) {
 }
 const PF = { sheet: "All", batch: "All" }; // active category filters
 let EDITING_PRESET_ID = null;
-const catChips = (cur) => PRESET_CATS.map((c) => `<button type="button" class="pcat${c === cur ? " on" : ""}" data-cat="${esc(c)}" aria-pressed="${c === cur}">${esc(catLabel(c))} (${presetCount(c)})</button>`).join("");
+const catChips = (cur) => PRESET_CATS.map((c) => `<button type="button" class="pcat${c === cur ? " on" : ""}" data-cat="${esc(c)}" aria-pressed="${c === cur}">${esc(catLabel(c))}<small>${presetCount(c)}</small></button>`).join("");
 function updatePresetModeUi() {
   $("preset-save").textContent = t(EDITING_PRESET_ID ? "presets.update" : "presets.save");
   $("preset-cancel").hidden = !EDITING_PRESET_ID;
@@ -1336,7 +1340,7 @@ async function checkIncoming() {
       if (S.incoming && list.includes(S.source)) guarded(async () => { try { await openSource(S.source, true, names.get(S.source), true); toast(t("perm.reloaded")); } catch (e) { fail(e); } });
       return true;
     }
-    if (overlay) closeOverlay();
+    if (overlay) await new Promise((r) => { addEventListener("popstate", r, { once: true }); closeOverlay(); });
     // The bridge empties its incoming folder on every share, so queue entries from an earlier share are gone.
     B.files = B.files.filter((f) => !/[\\/]incoming[\\/]/.test(f));
     if (o.skipped) toast(t("batch.skipped", { n: o.skipped }), "err");
@@ -1355,6 +1359,7 @@ async function checkIncoming() {
     return true;
   } catch (e) { fail(e); return false; } finally { incomingBusy = false; }
 }
+window.__metraIncoming = () => checkIncoming(); // pushed by the bridge once the copy is done
 
 /* ---------- resume an unfinished edit ---------- */
 function restoreEdits(sess) {
@@ -1611,7 +1616,6 @@ function moveDockPill(i) {
   const d = $("dock");
   if (i !== dockAt) {
     $("view").style.setProperty("--dx", i > dockAt ? "10px" : "-10px");
-    if (!calm()) d.querySelector(".dock-pill").animate?.([{ scale: "1" }, { scale: "1.08 .92" }, { scale: "1" }], 340);
   }
   dockAt = i;
 }
@@ -1679,7 +1683,7 @@ function setupRail(rail) {
   let thumb = rail.querySelector(":scope > .thumb");
   if (!thumb) { thumb = document.createElement("i"); thumb.className = "thumb"; thumb.setAttribute("aria-hidden", "true"); rail.prepend(thumb); }
   const buttons = () => [...rail.querySelectorAll(":scope > button")];
-  const set = (x, y, w, h) => Object.assign(thumb.style, { transform: `translate(${x}px,${y}px)`, width: `${w}px`, height: `${h}px` });
+  const set = (x, y, w, h) => Object.assign(thumb.style, { transform: `translate(${x}px,${y}px) scale(var(--lift,1))`, width: `${w}px`, height: `${h}px` });
   let drag = null, mute = false;
   const place = () => {
     if (drag?.live) return;
@@ -1687,8 +1691,6 @@ function setupRail(rail) {
     if (thumb.parentNode !== rail) { rail.prepend(thumb); void thumb.offsetWidth; }
     const b = rail.querySelector(":scope > button.on");
     if (b && b.offsetWidth) set(b.offsetLeft, b.offsetTop, b.offsetWidth, b.offsetHeight);
-    const fit = rail.scrollWidth <= rail.clientWidth + 1;
-    if (rail.classList.contains("fit") !== fit) rail.classList.toggle("fit", fit);
   };
   new MutationObserver(place).observe(rail, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
   new ResizeObserver(place).observe(rail); // window resize, sheet or tab becoming visible
@@ -1702,7 +1704,7 @@ function setupRail(rail) {
     const b = nearest(x), list = buttons();
     if (!b) return;
     const r = rail.getBoundingClientRect(), first = list[0], last = list[list.length - 1];
-    const left = clamp(x - r.left - rail.clientLeft + rail.scrollLeft - b.offsetWidth / 2, first.offsetLeft, last.offsetLeft + last.offsetWidth - b.offsetWidth);
+    const left = clamp(x - r.left - rail.clientLeft - b.offsetWidth / 2, first.offsetLeft, last.offsetLeft + last.offsetWidth - b.offsetWidth);
     set(left, b.offsetTop, b.offsetWidth, b.offsetHeight);
     list.forEach((n) => n.classList.toggle("hover", n === b));
   };
@@ -1714,8 +1716,7 @@ function setupRail(rail) {
     follow(drag.x);
   };
   rail.addEventListener("pointerdown", (e) => {
-    const scrolls = rail.classList.contains("pcats") && !rail.classList.contains("fit"); // native scroll wins
-    if (drag || !e.isPrimary || scrolls) return;
+    if (drag || !e.isPrimary) return;
     drag = { id: e.pointerId, x: e.clientX, x0: e.clientX, y0: e.clientY, live: false, moved: false, timer: setTimeout(lift, 220) };
   });
   rail.addEventListener("pointermove", (e) => {

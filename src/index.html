@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.8.1" />
+  <meta name="app-version" content="0.8.2" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -53,7 +53,7 @@
       <button class="card preview" id="preview" hidden data-i-aria="preview.view" aria-label="View full image"><img id="preview-img" alt="" decoding="async" /><span class="pill-hint" data-i="preview.zoom">Tap to zoom</span></button>
       <p class="card note preview-none" id="preview-none" hidden role="status" data-i="preview.none">No embedded preview</p>
       <div class="card cover" id="cover" hidden>
-        <div class="cover-art"><img id="cover-img" alt="Album cover" hidden /><span id="cover-empty">♪</span></div>
+        <div class="cover-art"><img id="cover-img" alt="Album cover" role="button" tabindex="0" data-i-aria="preview.view" hidden /><span id="cover-empty">♪</span></div>
         <div class="cover-side">
           <h3 data-i="cover.title">Album cover</h3><p class="note" id="cover-note"></p>
           <div class="cover-btns"><button class="btn small primary" id="cover-pick" data-i="cover.change">Change</button><button class="btn small" id="cover-remove" data-i="cover.remove">Remove</button></div>
@@ -86,8 +86,9 @@
       <div class="card banner" id="clear-banner" hidden><span data-i="banner.clear">All metadata will be removed when you save.</span><button class="btn small" id="btn-clear-undo" data-i="undo">Undo</button></div>
       <div class="card banner" id="safe-banner" hidden><span data-i="safe.banner"></span><button class="btn small" id="btn-safe-undo" data-i="undo">Undo</button></div>
       <div class="card" id="tools">
-        <div class="chips left"><button type="button" class="chip" id="md-copy" data-i="md.copy">Copy metadata</button><button type="button" class="chip" id="md-paste" data-i="md.paste" disabled>Paste metadata</button></div>
-        <div class="chips left" id="strip-tpl"><span data-i="tpl.title">Strip</span><button type="button" class="chip" data-tpl="social" data-i="tpl.social">Social Media</button><button type="button" class="chip" data-tpl="work" data-i="tpl.work">Work / Document</button><button type="button" class="chip" data-tpl="gps" data-i="tpl.gps">GPS Only</button></div>
+        <div class="tool-row"><button type="button" class="chip" id="md-copy" data-i="md.copy">Copy metadata</button><button type="button" class="chip" id="md-paste" data-i="md.paste" disabled>Paste metadata</button></div>
+        <div id="strip-tpl"><span class="set-label" data-i="tpl.title">Strip</span>
+          <div class="tool-grid"><button type="button" class="chip" data-tpl="social" data-i="tpl.social">Social</button><button type="button" class="chip" data-tpl="work" data-i="tpl.work">Work</button><button type="button" class="chip" data-tpl="gps" data-i="tpl.gps">GPS only</button></div></div>
       </div>
       <input type="search" class="in" id="q" data-i-ph="q.ph" data-i-aria="q.ph" placeholder="Search fields" autocomplete="off" />
       <p class="note" id="q-none" data-i="q.none" hidden>No matching field.</p>
@@ -251,31 +252,38 @@
 
   <div class="sheet glass" id="sheet-settings" role="dialog" aria-label="Settings">
     <i class="grab"></i><h2 data-i="set.title">Settings</h2>
-    <label class="switch" id="backup-row"><input type="checkbox" id="opt-backup" checked /><span class="track"></span><span data-i="set.backup">Keep a .bak when overwriting</span></label>
-    <label class="switch"><input type="checkbox" id="opt-lite" /><span class="track"></span><span><i data-i="set.lite">Smooth mode</i> <small class="note" data-i="set.lite2">(fewer blur effects, better on older phones)</small></span></label>
-    <div id="perm-set" hidden><h3 data-i="set.perm">Media location permission</h3>
-      <div class="row-head"><span class="note" id="perm-state"></span><button type="button" class="btn small" id="perm-set-btn"></button></div></div>
-    <h3 data-i="set.appearance">Appearance</h3>
+    <section class="card set-group"><h3 data-i="set.appearance">Appearance</h3>
+    <span class="set-label" data-i="set.theme">Theme</span>
     <div class="seg wide" id="theme-seg"><button data-t="auto" data-i="set.auto">Auto</button><button data-t="light" data-i="set.light">Light</button><button data-t="dark" data-i="set.dark">Dark</button></div>
     <p class="note" data-i="set.autonote">Auto follows your phone's light/dark setting.</p>
-    <h3 data-i="set.language">Language</h3>
+    <span class="set-label" data-i="set.language">Language</span>
     <div class="seg wide" id="lang-seg"><button data-l="auto" data-i="set.auto">Auto</button><button data-l="en">English</button><button data-l="id">Indonesia</button></div>
     <p class="note" data-i="set.langnote">Auto follows your phone's language.</p>
-    <div id="folder-set" hidden><h3 data-i="set.folder">Export folder</h3><p class="note" id="folder-name"></p>
+    <label class="switch"><input type="checkbox" id="opt-lite" /><span class="track"></span><span><i data-i="set.lite">Smooth mode</i> <small class="note" data-i="set.lite2">(fewer blur effects, better on older phones)</small></span></label>
+    </section>
+    <section class="card set-group"><h3 data-i="set.files">Export &amp; File</h3>
+    <div id="folder-set" hidden><span class="set-label" data-i="set.folder">Export folder</span><p class="note" id="folder-name"></p>
       <div class="chips left"><button type="button" class="chip" id="folder-pick" data-i="set.folder.pick">Choose folder</button><button type="button" class="chip" id="folder-reset" data-i="set.folder.reset">Reset to Documents/Metra</button></div></div>
-    <h3 data-i="set.pattern">File name</h3>
+    <span class="set-label" data-i="set.pattern">File name</span>
     <div class="seg wide pattern-seg"><button type="button" data-pat="{name}_edited">_edited</button><button type="button" data-pat="{name}_clean">_clean</button><button type="button" data-pat="{name}_{date}">_date</button></div>
     <label class="switch"><input type="checkbox" id="opt-recent" checked /><span class="track"></span><span data-i="set.recent">Remember recent files</span></label>
     <div class="chips left"><button type="button" class="chip" id="recent-clear" data-i="set.recent.clear">Clear</button></div>
-    <h3 data-i="set.samples">Samples</h3>
-    <div class="chips left"><button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin" data-i="sample.bin">Binary</button></div>
-    <h3 data-i="about.title">About</h3>
+    <label class="switch" id="backup-row"><input type="checkbox" id="opt-backup" checked /><span class="track"></span><span data-i="set.backup">Keep a .bak when overwriting</span></label>
+    </section>
+    <section class="card set-group" id="perm-set" hidden><h3 data-i="set.privacy">Privacy &amp; Permissions</h3>
+    <span class="set-label" data-i="set.perm">Media location permission</span>
+      <div class="row-head"><span class="note" id="perm-state"></span><button type="button" class="btn small" id="perm-set-btn"></button></div>
+    </section>
+    <section class="card set-group"><h3 data-i="set.app">App &amp; About</h3>
     <p class="note"><b>Metra <span id="about-v"></span></b><br><span data-i="about.text"></span></p>
     <div class="chips left"><button type="button" class="chip" id="upd-check" data-i="upd.check">Check for updates</button><button type="button" class="chip" id="upd-open" data-i="upd.open" hidden>Open release page</button></div>
     <p class="note" id="upd-status" role="status"></p>
-    <h3 data-i="set.activity">Activity</h3>
+    <span class="set-label" data-i="set.samples">Samples</span>
+    <div class="chips left"><button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin" data-i="sample.bin">Binary</button></div>
+    <span class="set-label" data-i="set.activity">Activity</span>
     <div class="log mono" id="log"></div>
     <p class="note" id="footer-note"></p>
+    </section>
   </div>
 
   <div class="sheet glass" id="sheet-resume" role="dialog" aria-label="Resume">
