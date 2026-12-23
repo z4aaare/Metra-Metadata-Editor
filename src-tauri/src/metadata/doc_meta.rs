@@ -211,9 +211,11 @@ fn rewrite(path: &Path, changed: &[(&str, String)]) -> Result<(), String> {
 }
 
 fn replace_file(path: &Path, data: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("metra-tmp");
-    fs::write(&tmp, data).and_then(|_| fs::rename(&tmp, path)).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(".metra-tmp");
+    let tmp = Path::new(&tmp);
+    fs::write(tmp, data).and_then(|_| fs::rename(tmp, path)).map_err(|e| {
+        let _ = fs::remove_file(tmp);
         format!("Could not save document: {e}")
     })
 }
