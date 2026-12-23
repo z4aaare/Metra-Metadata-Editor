@@ -431,3 +431,13 @@ details[open]:not(.closing):is(#raw-card,#hex-card,.newp)>summary::after{transfo
 .pick-zoom{position:absolute;right:8px;top:8px;display:grid;gap:6px}
 .pick-zoom .btn{width:44px;height:44px;padding:0;background:var(--bg1)}
 #pick small{position:absolute;right:0;bottom:0;padding:1px 5px;font-size:10px;background:rgba(255,255,255,.8);color:#000}
+
+/* 0.9.2 pin map: layer toggle, maximize, fullscreen */
+.pick-layer{position:absolute;left:8px;top:8px;width:170px;background:var(--bg1)}
+.pick-layer button{min-height:44px;padding:0 8px}
+#pick-max{position:absolute;left:8px;bottom:8px;width:44px;height:44px;padding:0;display:grid;place-items:center;background:var(--bg1)}
+#pick-max svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.sheet.max{top:0;max-width:none;height:100%;max-height:none;border-radius:0;overflow:hidden;padding-top:calc(env(safe-area-inset-top) + 8px)}
+.sheet.max>.grab,.sheet.max>h2,.sheet.max>#gps-seg{display:none}
+.sheet.max>#gps-pin:not([hidden]){flex:1;display:flex;flex-direction:column;min-height:0}
+.sheet.max #pick{flex:1;height:auto}

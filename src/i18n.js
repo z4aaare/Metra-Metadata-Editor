@@ -2,7 +2,7 @@
    (navigator.language starting with "id" -> Indonesian, else English); Settings can override it, like the theme. */
 const EN = {
   "gps.edit": "Add / change location", "gps.ask.add": "This file has no location yet. Add one?", "gps.ask.change": "Change this location?", "gps.alt": "Altitude in metres (optional)", "gps.apply": "Add to changes", "gps.bad": "Enter a valid latitude and longitude.",
-  "gps.pin": "Pin on map", "gps.offline": "You are offline, so the map can't load.", "gps.tomanual": "Type coordinates instead", "gps.pinhint": "Tap the map to drop a pin.", "exit.title": "Exit Metra?", "exit.dirty": "Unsaved changes. Leave anyway?", "exit.yes": "Exit", "exit.discard": "Discard & leave",
+  "gps.pin": "Pin on map", "gps.map": "Map", "gps.sat": "Satellite", "gps.max": "Maximize map", "gps.min": "Shrink map", "gps.unsaved": "Not saved yet", "recent.gone.title": "Can't open this file", "recent.remove": "Remove from Recent", "recent.keep": "Keep it", "gps.offline": "You are offline, so the map can't load.", "gps.tomanual": "Type coordinates instead", "gps.pinhint": "Tap the map to drop a pin.", "exit.title": "Exit Metra?", "exit.dirty": "Unsaved changes. Leave anyway?", "exit.yes": "Exit", "exit.discard": "Discard & leave",
   "perm.title": "Read original photo location?",
   "perm.text": "Original photo location can't be accessed yet. Enable media location permission so Metra can read and remove GPS — everything stays offline on your device. If no map appears after enabling permission, this file may simply not contain location data.",
   "perm.never": "Don't ask again",
@@ -143,7 +143,7 @@ const EN = {
 };
 const ID = {
   "gps.edit": "Tambah / ubah lokasi", "gps.ask.add": "File ini belum memiliki lokasi. Tambahkan lokasi?", "gps.ask.change": "Ganti lokasi file ini?", "gps.alt": "Ketinggian dalam meter (opsional)", "gps.apply": "Tambahkan ke perubahan", "gps.bad": "Masukkan latitude dan longitude yang valid.",
-  "gps.pin": "Pin di Peta", "gps.offline": "Kamu sedang offline, jadi peta tidak bisa dimuat.", "gps.tomanual": "Ketik koordinat saja", "gps.pinhint": "Ketuk peta untuk menaruh pin.", "exit.title": "Keluar dari Metra?", "exit.dirty": "Perubahan belum disimpan. Yakin keluar?", "exit.yes": "Keluar", "exit.discard": "Buang & Keluar",
+  "gps.pin": "Pin di Peta", "gps.map": "Peta", "gps.sat": "Satelit", "gps.max": "Perbesar peta", "gps.min": "Perkecil peta", "gps.unsaved": "Belum disimpan", "recent.gone.title": "File tidak bisa dibuka", "recent.remove": "Hapus dari Recent", "recent.keep": "Biarkan", "gps.offline": "Kamu sedang offline, jadi peta tidak bisa dimuat.", "gps.tomanual": "Ketik koordinat saja", "gps.pinhint": "Ketuk peta untuk menaruh pin.", "exit.title": "Keluar dari Metra?", "exit.dirty": "Perubahan belum disimpan. Yakin keluar?", "exit.yes": "Keluar", "exit.discard": "Buang & Keluar",
   "perm.title": "Baca lokasi asli foto?",
   "perm.text": "Lokasi asli di foto belum bisa diakses. Aktifkan izin lokasi media agar Metra bisa membaca dan menghapus GPS asli — semua tetap offline di HP. Jika setelah diizinkan peta tetap tidak muncul, kemungkinan file ini memang tidak memiliki data lokasi.",
   "perm.never": "Jangan tanya lagi",

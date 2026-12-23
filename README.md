@@ -15,9 +15,12 @@ Edit EXIF, XMP, ID3 tags and album covers on your phone. No account, no cloud, n
 ![Vibe coded](https://img.shields.io/badge/vibe%20coded-with%20AI-ff69b4)
 ![Personal project](https://img.shields.io/badge/personal-project-orange)
 
+<img src="docs/screens/home-light.png" width="230" alt="Home screen" />
 <img src="docs/screens/mp3-light.png" width="230" alt="MP3 editor, light" />
 <img src="docs/screens/photo-light.png" width="230" alt="Photo editor with stars and choices" />
 <img src="docs/screens/mp3-dark.png" width="230" alt="MP3 editor, dark" />
+<img src="docs/screens/batch-dark.png" width="230" alt="Batch tab, dark" />
+<img src="docs/screens/gps-sheet-dark.png" width="230" alt="Edit location: pin on map" />
 
 </div>
 
@@ -30,55 +33,39 @@ Edit EXIF, XMP, ID3 tags and album covers on your phone. No account, no cloud, n
 
 ## What it does
 
-| File | You can edit |
+| File | Support |
 | --- | --- |
-| **JPEG** | ~47 fields: title, subject, rating (stars and percent), **tags as chips** (`;`-separated like Windows), comments, authors, copyright, dates, **orientation**, camera, lens, exposure, flash, white balance, GPS and more. Or remove everything. |
-| **PNG** | The same fields, written to `eXIf` **and** XMP **and** standard `tEXt` keys so Windows Explorer and other readers agree. Plus your own free-form text keys. |
-| **WebP** | The same fields through the RIFF `EXIF` and `XMP ` chunks. |
-| **TIFF, DNG, RAW** (NEF, ARW, CR2, ORF, RW2) | The same fields, written **copy-on-write**: new IFDs are appended at the end of the file and one 4-byte pointer is flipped, so image data and MakerNotes never move. Optional **XMP sidecar** export. |
-| **HEIC, AVIF, JPEG XL** | Read-only for now (see [ROADMAP](docs/ROADMAP.md) for why). |
-| **MP3** | Title, artist, album, album artist, year, track, disc, genre, composer, comment, lyrics, copyright, publisher, BPM, key, ISRC and more, plus the **album cover** (add, change, remove). |
-| **Any file** | File info, SHA-256, modified/accessed time, read-only flag. |
+| **JPEG, PNG, WebP** | Edit EXIF / XMP fields (title, rating, tags, authors, copyright, dates, orientation, camera, GPS…), remove all, Safe to Share. PNG also has free-form text tags. |
+| **TIFF, DNG, camera RAW** (NEF, ARW, CR2, ORF, RW2) | Edit the same fields copy-on-write, with optional XMP sidecar. CR3, RAF, PEF: preview and read-only. |
+| **HEIC, AVIF, JPEG XL, GIF** | Read-only. |
+| **Audio** (MP3, M4A, AAC, FLAC, OGG, Opus, WAV, AIFF) via `lofty` | Edit tags, album cover and custom tags. |
+| **Video** MP4, M4V, MOV, 3GP | Edit common tags, media dates and GPS. |
+| **Video** AVI, WMV (and WMA/ASF) | Read-only. |
+| **Office, OpenDocument, PDF** (DOCX, XLSX, PPTX, ODT, ODS, ODP, PDF) | Read, edit and remove document properties. Encrypted or signed files are read-only. |
+| **Any file** | File info, SHA-256, header bytes, modified/accessed time, read-only flag. |
 
-Also in 0.4.0: **Remove location** in one tap (GPS only, everything else stays), **Resume** an unfinished edit after Android kills the app, **Batch edit** (Authors, Copyright, Tags, ...), **Open with / Share to Metra**, a map that shows an **offline state** and loads itself when you are back online, **English and Indonesian** (follows your phone, override in Settings), **presets**, tap-to-zoom preview with pinch-zoom at your fingers, automatic **light / dark** theme, and an Android back button that behaves.
-
-Not supported (yet): writing HEIC/AVIF/JXL, PDF/MP4/FLAC/M4A tags, digital signatures and certificates (out of scope).
+Also: **Edit Location** by typing coordinates (**Manual**) or **Pin on map** (Map or Satellite, fullscreen, pinch / double-tap zoom), **Batch** edit with presets, keep-when-cleaning and **ZIP** output, copy / paste metadata, Open with / Share to Metra, Recent files, English and Indonesian, light / dark theme.
 
 ## Safe by design
 
-- Edits happen on a **working copy**. Your original is untouched until you choose to overwrite.
-- **Save a copy** is the default. If Android refuses to overwrite the original, Metra asks where to save a copy instead.
-- Everything runs **on your device**. The only network use is the optional OpenStreetMap preview.
-- Unknown EXIF/ID3 data in your file is **kept**, only the fields you change are rewritten.
+- Edits happen on a **working copy**. Your original is untouched until you choose to overwrite, and **Save a copy** is the default.
+- Unknown metadata is **kept**; only the fields you change are rewritten.
+
+## Privacy
+
+- Files are edited on your device. Nothing is uploaded.
+- **Pin on map** downloads tiles from OpenStreetMap or Esri (satellite), so those servers see your IP address and the area you view. **Manual** coordinate entry is fully offline.
+- The location preview in Details loads an OpenStreetMap embed when online. "Open in Maps" and "Check for updates" contact Google Maps and GitHub only when tapped.
 
 ## Get the app
 
-No local setup needed, GitHub builds the APK for you:
-
-1. Push to `main`, or open **Actions → Build APK → Run workflow**.
-2. Download `Metra-apk` from the run (or from **Releases** if you pushed a tag like `v0.4.0`).
-3. Install `Metra.apk` on an arm64 Android phone (Android 7+).
-
-The build is arm64-only and size-optimised (LTO, `opt-level = "s"`, stripped, minified) and signed.
-It uses a throwaway signing key by default, so to **update over an installed copy** create a permanent key once:
+Download `Metra-vX.Y.Z.apk` from **Releases** (arm64, Android 7+). Each release also has a `.sha256` file; verify the download in the same folder:
 
 ```bash
-keytool -genkeypair -keystore metra.jks -alias metra -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 metra.jks   # paste into the ANDROID_KEYSTORE_B64 secret
+sha256sum -c Metra-v0.9.2.apk.sha256
 ```
 
-Repo → Settings → Secrets → Actions: `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`. Never commit the `.jks`.
-
-Updates install **over the existing app** when the same key is used, the `identifier` stays `dev.metra.editor` and the version goes up (0.5.0 uses `versionCode` 5000, above 0.4.2's 4002). CI runs `cargo test` and prints the APK size on every build (target ≤ 12 MB, hard cap 15 MB).
-
-### Publish a release
-
-```bash
-# bump "version" in package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json, add a section to CHANGELOG.md, then:
-git tag v0.4.0 && git push origin v0.4.0
-```
-
-GitHub builds the APK and creates the Release for you, using the matching `## [0.4.0]` section of [CHANGELOG.md](CHANGELOG.md) as the notes.
+GitHub builds the APK on every push to `main` and every `v*` tag. See [docs/UPDATING.md](docs/UPDATING.md) for signing and releasing.
 
 ## Develop
 
@@ -102,23 +89,18 @@ DESIGN.md    Design tokens, UX review and a 5-task usability script
 
 ## Known limits
 
-- The picker on Android gives read-only access, so overwriting the original may be blocked (use **Save a copy**).
-- For full GPS/EXIF, pick photos from **Files → Internal storage**. Android hides GPS for files opened from Photos or Recent.
-- Android may ignore timestamp changes on files saved into other apps' folders.
-- Editing JPEG/PNG/WebP EXIF drops the embedded thumbnail and copies MakerNote as-is. TIFF/RAW edits keep both, because nothing is moved.
-- Each TIFF/RAW save leaves the previous IFD as unused bytes in the file (a few hundred bytes per save).
-- Files opened with **Open with / Share to Metra** are copies, so they can only be saved as a copy.
-- Batch edit on Android saves copies to `Downloads/Metra` (Android 10+) or hands them to the share sheet.
-- Error messages from the Rust side are English only.
-- The Android intent/Kotlin parts are patched in by CI and could not be tested on a device when 0.4.0 was written. Please report anything odd.
+- Recent keeps access only when the file provider allows it. Items added by older versions may need to be picked again; Metra offers to remove the ones that no longer open.
+- Overwriting the original can still be blocked by some providers (use **Save a copy**). Shared files are copies and can only be saved as copies.
+- For full GPS/EXIF, pick photos from **Files → Internal storage**; Android can hide GPS elsewhere.
+- Editing JPEG/PNG/WebP EXIF drops the embedded thumbnail. Each TIFF/RAW save leaves the previous IFD unused in the file.
 - Files over 512 MB are refused. Covers must be JPEG/PNG up to 15 MB.
-- "Auto" theme follows the phone's setting through the system WebView. If your phone does not report it, choose Light or Dark in Settings.
+- Error messages from the Rust side are English only.
 
 ## More docs
 
 - [CHANGELOG.md](CHANGELOG.md) – every release
 - [docs/UPDATING.md](docs/UPDATING.md) – how to ship an update
-- [docs/ROADMAP.md](docs/ROADMAP.md) – what is done and what is next (M4A/FLAC via `lofty` in 0.5.0, HEIC writing, PDF…)
+- [docs/ROADMAP.md](docs/ROADMAP.md) – what is done and what is left for 1.0.0
 - [DESIGN.md](DESIGN.md) – design tokens and UX review
 
 ## Contributing
@@ -127,10 +109,10 @@ Personal projects are best when they are shared. Open an issue, send a PR, or ju
 
 ## License
 
-[MIT](LICENSE) © 2026 Metra contributors. Built with [Tauri](https://tauri.app), [`id3`](https://crates.io/crates/id3) and a lot of vibes (and Claude, Gemini and GitHub Copilot).
+[MIT](LICENSE) © 2026 Metra contributors. Built with [Tauri](https://tauri.app), [`lofty`](https://crates.io/crates/lofty) and a lot of vibes (and Claude, Gemini and GitHub Copilot).
 
 ---
 
 ## 🇮🇩 Singkatnya
 
-Metra adalah editor metadata untuk Android: ubah EXIF/XMP foto (JPEG, PNG, WebP, TIFF/RAW: penulis, hak cipta, tag, tanggal, kamera, GPS) dan tag MP3 (judul, artis, album, **cover album**, lirik, dan lainnya) langsung dari HP. Dibuat karena butuh: ingin lihat dan ubah metadata tanpa harus buka laptop. Ini **proyek pribadi** yang dikerjakan di waktu luang, **open source** (MIT), dan **dibuat dengan vibe coding** bersama AI (Claude, Gemini, dan GitHub Copilot). Ada tombol **Hapus lokasi** satu ketukan, **edit massal**, **lanjutkan editan** setelah aplikasi tertutup, dan antarmuka **Bahasa Indonesia**. Perubahan selalu dikerjakan di salinan dulu, tapi tetap simpan cadangan file pentingmu. PR dan fork sangat boleh.
+Metra adalah editor metadata untuk Android: foto dan RAW, audio, video, serta dokumen Office/ODF/PDF. Ada edit lokasi (ketik koordinat, atau taruh pin di peta/satelit), edit massal ke ZIP, dan antarmuka Bahasa Indonesia. Mode pin mengunduh peta dari OSM/Esri; mode manual sepenuhnya offline. Ini proyek pribadi, open source (MIT), dibuat dengan bantuan AI. Perubahan dikerjakan di salinan dulu, tetapi tetap simpan cadangan file pentingmu.

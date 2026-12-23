@@ -2,6 +2,20 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.9.2] - 2026-12-23
+
+### Added
+- Pin map: maximize to full screen, pinch and double-tap zoom, Map / Satellite (Esri World Imagery) switch.
+- Details shows a newly applied location right away, marked "Not saved yet".
+
+### Changed
+- Dock order is Details, Info, Batch.
+- Android opens files with its own document picker so access can be kept.
+
+### Fixed
+- Recent files no longer expire after a restart when the provider allows lasting access; items that fail to open offer "Remove from Recent".
+- A file could show an unsaved change right after opening when a timestamp had zero seconds.
+
 ## [0.9.1] - 2026-12-23
 
 ### Added

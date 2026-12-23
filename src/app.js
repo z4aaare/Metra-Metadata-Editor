@@ -18,7 +18,10 @@ const VERSION = (document.querySelector('meta[name="app-version"]') || {}).conte
 
 const native = {
   invoke: (c, a) => T.core.invoke(c, a),
-  pickOpen: () => T.dialog.open({ multiple: false }),
+  // The dialog plugin uses ACTION_GET_CONTENT, whose access can't be kept; Android uses our ACTION_OPEN_DOCUMENT picker.
+  pickOpen: () => (AB()?.pickDocument
+    ? new Promise((res) => { window.__metraPicked = (uri) => res(uri || null); AB().pickDocument(); })
+    : T.dialog.open({ multiple: false })),
   pickMany: () => T.dialog.open({ multiple: true }),
   pickDir: () => T.dialog.open({ directory: true }),
   pickSave: (name) => T.dialog.save({ defaultPath: name }),
@@ -77,6 +80,7 @@ function hideNow() {
   if (!overlay) return;
   const closed = overlay;
   $(overlay).classList.remove("show");
+  if (closed === "sheet-gps") setMax(false);
   $("scrim").classList.remove("show");
   if (closed === "lightbox") {
     document.body.classList.remove("lb-open");
@@ -99,7 +103,8 @@ function showOverlay(id) {
   setModalOpen(true);
   if (id !== "lightbox") $("scrim").classList.add("show");
 }
-function closeOverlay() { if (overlay) history.back(); }
+// A maximized map owns one extra history entry, so closing the sheet from there steps back over both.
+function closeOverlay() { if (overlay) history.go($("sheet-gps").classList.contains("max") ? -2 : -1); }
 /* Exit guard: a {root} entry under {home}. Armed on a tap, because Chromium may skip entries pushed without one. */
 let askExit = false;
 addEventListener("click", () => {
@@ -113,6 +118,7 @@ function confirmExit() {
   });
 }
 window.addEventListener("popstate", () => {
+  if ($("sheet-gps").classList.contains("max")) { setMax(false); if (history.state?.o) return; } // Back only shrinks the map
   if (history.state?.root && !overlay) { askExit = true; history.forward(); return; }
   if (askExit) { askExit = false; confirmExit(); return; }
   if (overlay) hideNow();
@@ -162,6 +168,7 @@ function updateDirty() {
   const n = dirtyCount();
   $("fab").hidden = n === 0 || S.tab === "batch";
   $("fab").textContent = `${t("app.save")} · ${n}`;
+  renderGpsState();
   saveSession();
 }
 const keyOf = (el) => el.dataset.key || ((el.closest(".row").querySelector(".fk") || {}).value || "").trim();
@@ -200,7 +207,8 @@ async function guarded(fn, title = "discard.title", yes = "discard.yes") {
   if (!n) return fn();
   ask(title, yes, plural("discard.n", n), fn);
 }
-function ask(title, yes, sub, fn) {
+function ask(title, yes, sub, fn, no = "discard.no") {
+  $("discard-no").textContent = t(no);
   document.querySelector("#sheet-discard h2").textContent = t(title);
   $("discard-yes").textContent = t(yes);
   $("discard-sub").textContent = sub;
@@ -270,7 +278,7 @@ function showTab() {
   $$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
   $("p-batch").hidden = tab !== "batch";
-  moveDockPill(["details", "batch", "info"].indexOf(tab));
+  moveDockPill(["details", "info", "batch"].indexOf(tab));
   if (tab === "batch") renderBatchPresets();
   $("empty").hidden = Boolean(S.info) || tab === "batch";
   updateDirty();
@@ -294,28 +302,50 @@ function isOnline() {
   try { if (b && typeof b.isOnline === "function") return Boolean(b.isOnline()); } catch { /* fall back below */ }
   return navigator.onLine !== false;
 }
+let mapTimer;
 function updateMap() {
-  const g = S.info && S.info.gps, m = $("map");
+  const g = activeGps(), m = $("map");
   if (!g) return;
   const online = isOnline();
   $("map-off").hidden = online;
   m.hidden = !online;
   if (!online) { m.removeAttribute("src"); delete m.dataset.loaded; return; }
   const u = mapUrl(g);
-  if (m.dataset.loaded !== u) { m.dataset.loaded = u; m.src = u; } // first load, or back online: load at once
+  if (m.dataset.loaded === u) return;
+  m.dataset.loaded = u;
+  clearTimeout(mapTimer);
+  mapTimer = setTimeout(() => { if (m.dataset.loaded === u) m.src = u; }, 250); // don't reload on every keystroke
 }
 addEventListener("online", () => window.__metraNet());
 addEventListener("offline", () => window.__metraNet());
 window.__metraNet = () => { try { updateMap(); if (overlay === "sheet-gps" && curGpsMode() === "pin" && $("gps-pin").hidden === isOnline()) gpsMode("pin"); } catch { /* UI not ready yet */ } }; // called by the Android NetworkCallback
 // Safety net on Android: re-check while a map is on screen, in case a connectivity callback is missed.
-setInterval(() => { if (AB() && document.visibilityState === "visible" && S.info && S.info.gps && S.tab === "details") updateMap(); }, 4000);
+setInterval(() => { if (AB() && document.visibilityState === "visible" && activeGps() && S.tab === "details") updateMap(); }, 4000);
 
 const CAT_ORDER = ["Description", "Origin", "Camera", "Image", "Advanced photo", "GPS", "Song", "More", "Audio", "Video", "Other attributes", "Other frames", "Legacy ID3v1", "PDF Document"];
+/** Location to show: the unsaved edit in Details when there is a valid one, else what the file has. */
+function activeGps() {
+  if (!S.info) return null;
+  if (!S.stripGps && !S.clear) {
+    const els = GPS.map(([, k]) => gpsField(k)), v = els.map((el) => gpsNum(el?.value));
+    if (els.some((el) => el?.classList.contains("changed")) && !gpsBad(v, true).length) return { lat: v[0], lon: v[1], altitude: v[2], pending: true };
+  }
+  return S.info.gps || null;
+}
 function renderGpsState() {
   const i = S.info;
-  $("btn-strip-gps").hidden = S.stripGps || !(i && i.gps && i.can_strip_gps);
+  if (!i) return;
+  const g = activeGps(), canGps = Boolean(i.writable && i.can_strip_gps);
+  $("gps").hidden = !(g || canGps);
+  $("gps-text").textContent = g ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}${g.altitude != null ? ` · ${g.altitude.toFixed(1)} m` : ""}` : "";
+  $("gps-unsaved").hidden = !g?.pending;
+  $("btn-maps").hidden = $("gps").querySelector(".map-wrap").hidden = !g;
+  $("btn-gps-edit").hidden = $("gps-ask").hidden = !canGps;
+  $("gps-ask").textContent = t(g ? "gps.ask.change" : "gps.ask.add");
+  $("btn-strip-gps").hidden = S.stripGps || !(i.gps && i.can_strip_gps);
   $("gps-banner").hidden = !S.stripGps;
   $("gps").classList.toggle("pending", S.stripGps);
+  updateMap();
 }
 function setStripGps(v) { S.stripGps = v; renderGpsState(); updateDirty(); }
 function renderDetails() {
@@ -333,18 +363,6 @@ function renderDetails() {
   $("groups").classList.toggle("cleared", S.clear);
   $("ro-badge").hidden = Boolean(i.writable) || !(i.fields || []).length;
   $("notes").textContent = (i.notes || []).join(" ");
-
-  if (i.gps) {
-    const a = i.gps.altitude != null ? ` · ${i.gps.altitude.toFixed(1)} m` : "";
-    $("gps-text").textContent = `${i.gps.lat.toFixed(6)}, ${i.gps.lon.toFixed(6)}${a}`;
-  }
-  const canGps = Boolean(i.writable && i.can_strip_gps);
-  $("gps").hidden = !(i.gps || canGps);
-  if (!i.gps) $("gps-text").textContent = "";
-  $("btn-maps").hidden = $("gps").querySelector(".map-wrap").hidden = !i.gps;
-  $("btn-gps-edit").hidden = $("gps-ask").hidden = !canGps;
-  $("gps-ask").textContent = t(i.gps ? "gps.ask.change" : "gps.ask.add");
-  updateMap();
 
   const by = new Map();
   (i.fields || []).filter((f) => !f.custom).forEach((f) => { if (!by.has(f.category)) by.set(f.category, []); by.get(f.category).push(f); });
@@ -485,6 +503,7 @@ function renderInfo() {
   $("props").innerHTML = rows.map(([k, v, c]) => `<div class="kvs"><span>${esc(k)}</span><b class="${c || ""}" ${c && c.includes("tap") ? 'data-copy="1"' : ""}>${esc(v)}</b></div>`).join("");
   S.orig = { m: isoToLocal(p.modified_iso), a: isoToLocal(p.accessed_iso), ro: p.readonly };
   $("in-mtime").value = S.orig.m; $("in-atime").value = S.orig.a; $("in-ro").checked = p.readonly;
+  S.orig.m = $("in-mtime").value; S.orig.a = $("in-atime").value; // the input drops ":00" seconds; compare like with like
   $("ts-note").textContent = isAndroid ? t("info.android") : "";
   renderHex();
 }
@@ -667,7 +686,8 @@ lbs.addEventListener("pointercancel", (e) => {
 });
 lbs.addEventListener("wheel", (e) => { e.preventDefault(); lbZoomAt(LB.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
 $("btn-maps").addEventListener("click", () => {
-  const g = S.info.gps;
+  const g = activeGps();
+  if (!g) return;
   backend.openUrl(`https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lon}`).catch(() => toast(t("toast.mapsfail"), "err"));
 });
 
@@ -703,7 +723,19 @@ const isGpsField = (el) => GPS.some(([, k]) => el.dataset.key === k);
 $("groups").addEventListener("input", (e) => { if (isGpsField(e.target)) checkFieldGps(); });
 $("groups").addEventListener("change", (e) => { if (isGpsField(e.target) && !checkFieldGps()) toast(t("gps.bad"), "err"); });
 
-/* Pin picker: plain Web Mercator tiles from OpenStreetMap, no library. */
+/* Pin picker: plain Web Mercator tiles (OpenStreetMap or Esri imagery), no library. */
+const LAYERS = {
+  map: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, attr: "© OpenStreetMap contributors" },
+  sat: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, attr: "© Esri, Maxar, Earthstar Geographics" }, // z/y/x
+};
+let layer = localStorage.getItem("metra_map_layer") === "sat" ? "sat" : "map";
+function setLayer(l) {
+  layer = l;
+  try { localStorage.setItem("metra_map_layer", l); } catch { /* preference only */ }
+  $$("#pick-layer button").forEach((b) => { b.classList.toggle("on", b.dataset.l === l); b.setAttribute("aria-pressed", b.dataset.l === l); });
+  $("pick-attr").textContent = LAYERS[l].attr;
+  drawPin();
+}
 const PIN = { z: 1, x: 256, y: 256, at: null, drag: null };
 const world = () => 256 * 2 ** PIN.z;
 const project = (lat, lon) => {
@@ -720,7 +752,7 @@ function drawPin() {
   const left = PIN.x - w / 2, top = PIN.y - h / 2, n = 2 ** PIN.z, tiles = [];
   for (let tx = Math.floor(left / 256); tx * 256 < left + w; tx++) {
     for (let ty = Math.max(0, Math.floor(top / 256)); ty < n && ty * 256 < top + h; ty++) {
-      tiles.push([`https://tile.openstreetmap.org/${PIN.z}/${((tx % n) + n) % n}/${ty}.png`, tx * 256 - left, ty * 256 - top]);
+      tiles.push([LAYERS[layer].url(PIN.z, ((tx % n) + n) % n, ty), tx * 256 - left, ty * 256 - top]);
     }
   }
   const box = $("pick-tiles"), old = [...box.children];
@@ -741,7 +773,7 @@ function gpsMode(mode) {
   $("gps-manual").hidden = mode !== "manual";
   $("gps-pin").hidden = mode !== "pin" || !online;
   $("gps-offline").hidden = mode !== "pin" || online;
-  if (mode !== "pin" || !online) return;
+  if (mode !== "pin" || !online) { if ($("sheet-gps").classList.contains("max")) history.back(); return; }
   const v = [gpsNum($("gps-lat").value), gpsNum($("gps-lon").value)];
   PIN.at = v[0] !== null && v[1] !== null && !gpsBad([...v, null], true).length ? v : null;
   PIN.z = PIN.at ? 13 : 1;
@@ -757,30 +789,93 @@ function placePin(e) {
   clearGpsErr();
   drawPin();
 }
+// One finger pans or drags the pin, two pinch-zoom, a tap places the pin, a double tap zooms in.
+const PTS = new Map();
+let pinch = null, tap = null;
+const pinchNow = () => {
+  const [a, b] = [...PTS.values()];
+  return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+};
+const flushTap = () => { if (tap) { clearTimeout(tap.timer); placePin(tap); tap = null; } };
+const dropTap = () => { clearTimeout(tap?.timer); tap = null; };
+function endPinch() {
+  if (!pinch) return;
+  const { d, k, x, y } = pinch;
+  pinch = null;
+  $("pick-tiles").style.transform = $("pick-pin").style.opacity = "";
+  if (d) zoomPin(Math.round(Math.log2(k)), x, y);
+}
 $("pick").addEventListener("pointerdown", (e) => {
-  if (!e.isPrimary || e.target.closest("button, a")) return;
-  PIN.drag = { x: e.clientX, y: e.clientY, cx: PIN.x, cy: PIN.y, pin: Boolean(e.target.closest("#pick-pin")), moved: false };
+  if (e.target.closest("button, a, .seg")) return;
+  if (e.isPrimary) { PTS.clear(); pinch = null; }
+  PTS.set(e.pointerId, { x: e.clientX, y: e.clientY });
   $("pick").setPointerCapture(e.pointerId);
+  if (PTS.size === 2) {
+    PIN.drag = null; dropTap();
+    const p = pinchNow(), r = $("pick").getBoundingClientRect();
+    pinch = { ...p, k: 1 };
+    $("pick-tiles").style.transformOrigin = `${p.x - r.left}px ${p.y - r.top}px`;
+    $("pick-pin").style.opacity = "0";
+  } else if (PTS.size === 1) {
+    if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > 30) flushTap();
+    PIN.drag = { x: e.clientX, y: e.clientY, cx: PIN.x, cy: PIN.y, pin: Boolean(e.target.closest("#pick-pin")), moved: false };
+  }
 });
 $("pick").addEventListener("pointermove", (e) => {
+  if (!PTS.has(e.pointerId)) return;
+  PTS.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch) {
+    if (PTS.size < 2) return;
+    pinch.k = clamp(pinchNow().d / pinch.d, 2 ** (1 - PIN.z), 2 ** (18 - PIN.z));
+    $("pick-tiles").style.transform = `scale(${pinch.k})`;
+    return;
+  }
   const d = PIN.drag;
   if (!d) return;
   d.moved ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6;
   if (!d.moved) return;
+  dropTap();
   if (d.pin) return placePin(e);
   PIN.x = d.cx - (e.clientX - d.x); PIN.y = clamp(d.cy - (e.clientY - d.y), 0, world());
   drawPin();
 });
-$("pick").addEventListener("pointerup", (e) => { if (PIN.drag && !PIN.drag.moved) placePin(e); PIN.drag = null; });
-$("pick").addEventListener("pointercancel", () => (PIN.drag = null));
-function zoomPin(dz) {
+function pointerEnd(e) {
+  if (!PTS.delete(e.pointerId)) return;
+  if (pinch) return endPinch();
+  const d = PIN.drag;
+  PIN.drag = null;
+  if (e.type !== "pointerup" || !d || d.moved) return;
+  const { clientX, clientY } = e;
+  if (tap) { dropTap(); return zoomPin(1, clientX, clientY); }
+  tap = { clientX, clientY };
+  tap.timer = setTimeout(flushTap, 280);
+}
+$("pick").addEventListener("pointerup", pointerEnd);
+$("pick").addEventListener("pointercancel", pointerEnd);
+/** Zooms around a screen point when given, else around the pin (or the centre). */
+function zoomPin(dz, cx, cy) {
   const z = clamp(PIN.z + dz, 1, 18), k = 2 ** (z - PIN.z);
-  if (PIN.at) { PIN.z = z; [PIN.x, PIN.y] = project(...PIN.at); } else { PIN.z = z; PIN.x *= k; PIN.y *= k; }
+  if (cx !== undefined) {
+    const r = $("pick").getBoundingClientRect(), ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2;
+    PIN.z = z; PIN.x = (PIN.x + ox) * k - ox; PIN.y = clamp((PIN.y + oy) * k - oy, 0, world());
+  } else if (PIN.at) { PIN.z = z; [PIN.x, PIN.y] = project(...PIN.at); } else { PIN.z = z; PIN.x *= k; PIN.y *= k; }
   drawPin();
 }
+function setMax(on) {
+  $("sheet-gps").classList.toggle("max", on);
+  $("pick-max").setAttribute("aria-pressed", on);
+  $("pick-max").setAttribute("aria-label", t(on ? "gps.min" : "gps.max"));
+}
+$("pick-max").addEventListener("click", () => {
+  if ($("sheet-gps").classList.contains("max")) return history.back();
+  history.pushState({ max: 1 }, "");
+  setMax(true);
+});
+$("pick-layer").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setLayer(b.dataset.l); });
 $("pick-in").addEventListener("click", () => zoomPin(1));
 $("pick-out").addEventListener("click", () => zoomPin(-1));
 new ResizeObserver(drawPin).observe($("pick"));
+setLayer(layer);
 $("gps-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) gpsMode(b.dataset.m); });
 $("gps-tomanual").addEventListener("click", () => gpsMode("manual"));
 function clearGpsErr() {
@@ -1208,7 +1303,7 @@ $("raw-rows").addEventListener("click", (e) => {
   updateDirty();
 });
 
-/* ---------- batch edit (middle tab of the dock) ---------- */
+/* ---------- batch edit (last tab of the dock) ---------- */
 const B = { files: [], preset: null, clear: false, keep: new Set(), out: "files" };
 const KEEPS = ["gps", "serial", "date", "camera", "copyright", "rating"];
 const baseName = (p) => { const raw = String(p).split(/[\\/]/).pop().split("%2F").pop(); try { return decodeURIComponent(raw); } catch { return raw; } };
@@ -1581,11 +1676,14 @@ const recentOn = () => localStorage.getItem("metra_recent_on") !== "0";
 function loadRecent() {
   try { return JSON.parse(localStorage.getItem(RSTORE) || "[]").filter((r) => r && r.src && r.name).slice(0, 8); } catch { return []; }
 }
-const saveRecent = (l) => { try { localStorage.setItem(RSTORE, JSON.stringify(l.slice(0, 8))); } catch {} };
+// Android caps how many grants an app may keep: release the ones no longer listed.
+const keepGrants = (l) => AB()?.keepDocuments?.(JSON.stringify(l.map((r) => r.src)));
+const saveRecent = (l) => { try { localStorage.setItem(RSTORE, JSON.stringify(l.slice(0, 8))); keepGrants(l.slice(0, 8)); } catch {} };
 const openedNow = new Set(); // content:// grants are only certain for the session that picked them
 function addRecent(src, name) {
   openedNow.add(src);
-  if (recentOn()) saveRecent([{ src, name, fmt: fmtName(), size: S.info.properties.size_bytes, gps: ["image", "video"].includes(mediaKind()) ? (S.info.gps ? "yes" : permMissing() ? "unknown" : "no") : null }, ...loadRecent().filter((r) => r.src !== src)]);
+  const persist = src.startsWith("content:") && Boolean(recentOn() && AB()?.persistUri?.(src));
+  if (recentOn()) saveRecent([{ src, name, persist, fmt: fmtName(), size: S.info.properties.size_bytes, gps: ["image", "video"].includes(mediaKind()) ? (S.info.gps ? "yes" : permMissing() ? "unknown" : "no") : null }, ...loadRecent().filter((r) => r.src !== src)]);
 }
 function patchRecent(src, patch, tok) {
   if (tok === previewTok) saveRecent(loadRecent().map((r) => (r.src === src ? { ...r, ...patch } : r)));
@@ -1599,7 +1697,7 @@ async function smallThumb(blob) {
 function renderRecent() {
   const l = recentOn() ? loadRecent() : [];
   $("recent").hidden = !l.length;
-  $("recent-list").innerHTML = l.map((r, i) => `<button type="button" class="btn small" data-recent="${i}"><span>${esc(r.name)}</span>${r.src.startsWith("content:") && !openedNow.has(r.src) ? `<small>${esc(t("recent.temp"))}</small>` : ""}</button>`).join("");
+  $("recent-list").innerHTML = l.map((r, i) => `<button type="button" class="btn small" data-recent="${i}"><span>${esc(r.name)}</span>${r.src.startsWith("content:") && !r.persist && !openedNow.has(r.src) ? `<small>${esc(t("recent.temp"))}</small>` : ""}</button>`).join("");
 }
 let pressTimer, pressAt, longPressed = false;
 const cancelPress = () => clearTimeout(pressTimer);
@@ -1627,18 +1725,19 @@ $("recent-list").addEventListener("click", async (e) => {
   const r = loadRecent()[Number(b.dataset.recent)]; if (!r) return;
   try { await openSource(r.src); } catch (err) {
     log(`Error: ${err}`);
-    saveRecent(loadRecent().filter((x) => x.src !== r.src));
-    renderRecent();
-    toast(t("recent.gone"), "err");
+    ask("recent.gone.title", "recent.remove", `${r.name}: ${t("recent.gone")}`, () => {
+      saveRecent(loadRecent().filter((x) => x.src !== r.src));
+      renderRecent();
+    }, "recent.keep");
   }
 });
 $("opt-recent").checked = recentOn();
 $("opt-recent").addEventListener("change", (e) => {
   localStorage.setItem("metra_recent_on", e.target.checked ? "1" : "0");
-  if (!e.target.checked) localStorage.removeItem(RSTORE);
+  if (!e.target.checked) { localStorage.removeItem(RSTORE); keepGrants([]); }
   renderRecent();
 });
-$("recent-clear").addEventListener("click", () => { localStorage.removeItem(RSTORE); renderRecent(); });
+$("recent-clear").addEventListener("click", () => { localStorage.removeItem(RSTORE); keepGrants([]); renderRecent(); });
 
 /* ---------- export folder setting ---------- */
 function renderFolder() {

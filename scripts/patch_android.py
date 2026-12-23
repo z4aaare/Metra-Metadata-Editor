@@ -551,6 +551,53 @@ class MetraBridge(private val activity: Activity) {
     private val prefs get() = activity.getSharedPreferences("metra", Context.MODE_PRIVATE)
     private val savedUris = HashSet<String>()
 
+    /** ACTION_OPEN_DOCUMENT (unlike GET_CONTENT) grants access that survives a restart. */
+    @JavascriptInterface
+    fun pickDocument() {
+        activity.runOnUiThread {
+            try {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                activity.startActivityForResult(pick, REQ_OPEN_DOCUMENT)
+            } catch (e: Exception) { documentPicked(null) }
+        }
+    }
+
+    fun documentPicked(uri: Uri?) {
+        if (uri != null) persistUri(uri.toString())
+        js("window.__metraPicked&&window.__metraPicked(" + JSONObject.quote(uri?.toString() ?: "") + ")")
+    }
+
+    /** Tries read+write, then read only. True when Android really kept the grant. */
+    @JavascriptInterface
+    fun persistUri(uri: String): Boolean = try {
+        val u = Uri.parse(uri)
+        val resolver = activity.contentResolver
+        try {
+            resolver.takePersistableUriPermission(u, TREE_FLAGS)
+        } catch (e: SecurityException) {
+            try { resolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (ignored: SecurityException) { }
+        }
+        resolver.persistedUriPermissions.any { it.uri == u && it.isReadPermission }
+    } catch (e: Exception) { false }
+
+    /** Releases kept file grants that are no longer in Recent; the export folder is left alone. */
+    @JavascriptInterface
+    fun keepDocuments(json: String) {
+        try {
+            val list = JSONArray(json)
+            val keep = (0 until list.length()).map { list.getString(it) }.toSet()
+            val tree = prefs.getString("export_tree", null)
+            activity.contentResolver.persistedUriPermissions
+                .filter { it.uri.toString() != tree && it.uri.toString() !in keep }
+                .forEach {
+                    var flags = 0
+                    if (it.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    if (it.isWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    activity.contentResolver.releasePersistableUriPermission(it.uri, flags)
+                }
+        } catch (e: Exception) { }
+    }
+
     @JavascriptInterface
     fun pickExportFolder() {
         activity.runOnUiThread {
@@ -665,6 +712,7 @@ class MetraBridge(private val activity: Activity) {
         private const val SHORTCUT = "dev.metra.editor.action."
         const val REQ_EXPORT_FOLDER = 7001
         const val REQ_MEDIA_LOCATION = 7002
+        const val REQ_OPEN_DOCUMENT = 7003
         private const val TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
@@ -720,6 +768,7 @@ class MainActivity : TauriActivity() {{
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {{
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == MetraBridge.REQ_EXPORT_FOLDER) metra.folderPicked(if (resultCode == RESULT_OK) data?.data else null)
+        if (requestCode == MetraBridge.REQ_OPEN_DOCUMENT) metra.documentPicked(if (resultCode == RESULT_OK) data?.data else null)
     }}
 
     override fun onDestroy() {{
@@ -731,7 +780,7 @@ class MainActivity : TauriActivity() {{
 for name, body in (("MetraBridge.kt", BRIDGE), ("MetraFileProvider.kt", PROVIDER)):
     with open(os.path.join(kt_dir, name), "w", encoding="utf-8") as f:
         f.write(body.replace("__PKG__", pkg))
-if any(k not in main_src for k in ("metra.attach", "flingScroll", "onRequestPermissionsResult", "folderPicked", "setSupportZoom")):
+if any(k not in main_src for k in ("metra.attach", "flingScroll", "onRequestPermissionsResult", "folderPicked", "setSupportZoom", "documentPicked")):
     open(main_path, "w", encoding="utf-8").write(MAIN)
     print("patched MainActivity.kt")
 print(f"Metra Android patch done for package {pkg}")

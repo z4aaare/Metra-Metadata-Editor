@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.9.1" />
+  <meta name="app-version" content="0.9.2" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -60,7 +60,7 @@
         </div>
       </div>
       <div class="card gps" id="gps" hidden>
-        <div class="row-head"><div><h3 data-i="gps.title">Location</h3><p class="mono" id="gps-text"></p></div>
+        <div class="row-head"><div><h3 data-i="gps.title">Location</h3><p class="mono" id="gps-text"></p><span class="ro-pill" id="gps-unsaved" data-i="gps.unsaved" hidden>Not saved yet</span></div>
         <button class="btn small" id="btn-maps" data-i="gps.maps">Open in Maps</button></div>
         <p class="note" id="gps-ask"></p>
         <button class="btn block" id="btn-gps-edit" data-i="gps.edit">Add / change location</button>
@@ -180,8 +180,8 @@
   <nav class="dock glass" id="dock" data-i-aria="tab.sections" aria-label="Sections">
     <i class="thumb dock-pill" aria-hidden="true"></i>
     <button data-tab="details" class="on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg><span data-i="tab.details">Details</span></button>
-    <button data-tab="batch"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg><span data-i="tab.batch">Batch</span></button>
     <button data-tab="info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span data-i="tab.info">Info</span></button>
+    <button data-tab="batch"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg><span data-i="tab.batch">Batch</span></button>
   </nav>
 
   <!-- Overlays -->
@@ -212,7 +212,9 @@
         <div id="pick-tiles"></div>
         <i id="pick-pin" hidden></i>
         <span class="pick-zoom"><button type="button" class="btn" id="pick-in" aria-label="Zoom in">+</button><button type="button" class="btn" id="pick-out" aria-label="Zoom out">−</button></span>
-        <small>© OpenStreetMap contributors</small>
+        <div class="seg pick-layer" id="pick-layer"><button type="button" data-l="map" data-i="gps.map">Map</button><button type="button" data-l="sat" data-i="gps.sat">Satellite</button></div>
+        <button type="button" class="btn" id="pick-max" data-i-aria="gps.max" aria-label="Maximize map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+        <small id="pick-attr"></small>
       </div>
       <p class="note" id="pin-read"></p>
     </div>
