@@ -200,6 +200,7 @@ async function openSource(src, incoming = false, realName = "", reload = false) 
     S.clear = false; S.stripGps = false; S.safe = false; S.scroll = {};
     if (S.tab === "batch") S.tab = "details"; // a freshly opened file is shown in Details
     $("groups").textContent = ""; // a new file starts with default open/closed groups
+    $("q").value = "";
     await refresh(true);
     saveSession(true);
     log(`Opened ${S.name}`);
@@ -322,7 +323,7 @@ function renderDetails() {
   const rank = (c) => { const n = CAT_ORDER.indexOf(c); return n < 0 ? CAT_ORDER.length : n; };
   const ordered = [...by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   const box = $("groups");
-  const wasOpen = new Map($$("#groups details.grp").map((d) => [d.dataset.cat, d.open]));
+  const wasOpen = new Map($$("#groups details.grp").map((d) => [d.dataset.cat, d.dataset.was ? d.dataset.was === "1" : d.open]));
   box.innerHTML = "";
   if (!by.size) {
     box.innerHTML = `<div class="card note">${t("details.none")}</div>`;
@@ -336,9 +337,10 @@ function renderDetails() {
     const filled = fs.filter((f) => f.value).length;
     d.open = wasOpen.has(cat) ? wasOpen.get(cat) : first || (filled > 0 && fs.some((f) => f.editable));
     first = false;
-    d.innerHTML = `<summary><span>${esc(tc(cat))}</span><em>${filled}/${fs.length}</em></summary><div class="rows">${fs.map(rowHtml).join("")}</div>`;
+    d.innerHTML = `<summary><span>${esc(tc(cat))}</span><em>${filled}/${fs.length}</em></summary><div class="acc"><div class="rows">${fs.map(rowHtml).join("")}</div></div>`;
     box.appendChild(d);
   });
+  filterFields();
 }
 
 const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z"/></svg>';
@@ -437,7 +439,7 @@ function addFieldRow(key = "", val = "") {
   if (!grp) {
     grp = document.createElement("details");
     grp.className = "card grp custom"; grp.open = true;
-    grp.innerHTML = `<summary><span>${esc(t("new.fields"))}</span></summary><div class="rows"></div>`;
+    grp.innerHTML = `<summary><span>${esc(t("new.fields"))}</span></summary><div class="acc"><div class="rows"></div></div>`;
     $("groups").appendChild(grp);
   }
   const row = document.createElement("div");
@@ -961,8 +963,7 @@ $("preset-list").addEventListener("click", (e) => {
   Object.entries(p.values).forEach(([k, v]) => {
     if (!String(v).trim()) return;
     total++;
-    const names = [k.toLowerCase(), ...(ALIAS[k.toLowerCase()] || [])];
-    const el = inputs.find((i) => names.includes(i.dataset.key.toLowerCase()));
+    const el = findInput(inputs, k);
     if (el) { setField(el, el.dataset.kind === "Tags" ? [...tagList(el.value), ...tagList(v)].join(";") : v); ok++; }
   });
   closeOverlay();
@@ -1371,12 +1372,14 @@ function restoreEdits(sess) {
   if (sess.tab && sess.tab !== "batch") setTab(sess.tab === "raw" ? "info" : sess.tab);
   updateDirty();
 }
-async function offerResume() {
+/** Shows the resume sheet; returns true when it did. `onlyUnsaved` skips sessions with nothing to lose. */
+async function offerResume(onlyUnsaved = false) {
   if (S.info) return;
   let sess;
   try { const j = await backend.invoke("cmd_session_load"); if (!j) return; sess = JSON.parse(j); } catch { return; }
   if (!sess || !sess.path) return;
   const unsaved = (sess.edits && sess.edits.length) || sess.clear || sess.stripGps || sess.safe || sess.props;
+  if (onlyUnsaved && !unsaved) return;
   $("resume-sub").textContent = t("resume.sub", { name: sess.name }) + (unsaved ? ` ${t("resume.unsaved")}` : "");
   $("resume-yes").onclick = async () => {
     closeOverlay();
@@ -1392,6 +1395,7 @@ async function offerResume() {
   };
   $("resume-no").onclick = () => { closeOverlay(); clearSession(); };
   showOverlay("sheet-resume");
+  return true;
 }
 
 /* ---------- recent files (local only) ---------- */
@@ -1581,8 +1585,18 @@ $("lang-seg").addEventListener("click", (e) => {
   if (!isTauri) { await import("./preview.js"); backend = window.__mock; }
   applyLangUi();
   if (await checkIncoming()) return;
-  offerResume();
+  const sc = AB()?.takeShortcut?.() || "";
+  if (sc === "batch" || sc === "settings") return runShortcut(sc);
+  // unsaved edits from last time come first: opening another file would discard them
+  if (!(await offerResume(sc === "open")) && sc === "open") runShortcut(sc);
 })();
+function runShortcut(sc) {
+  if (overlay) hideNow();
+  if (sc === "open") openFlow();
+  else if (sc === "batch") setTab("batch");
+  else if (sc === "settings") $("btn-settings").click();
+}
+window.__metraShortcut = () => { const sc = AB()?.takeShortcut?.(); if (sc) runShortcut(sc); };
 
 document.addEventListener("contextmenu", (e) => {
   const tag = e.target.tagName;
@@ -1595,7 +1609,6 @@ const calm = () => document.documentElement.dataset.fx === "lite" || matchMedia(
 let dockAt = 0;
 function moveDockPill(i) {
   const d = $("dock");
-  d.style.setProperty("--i", i);
   if (i !== dockAt) {
     $("view").style.setProperty("--dx", i > dockAt ? "10px" : "-10px");
     if (!calm()) d.querySelector(".dock-pill").animate?.([{ scale: "1" }, { scale: "1.08 .92" }, { scale: "1" }], 340);
@@ -1603,24 +1616,35 @@ function moveDockPill(i) {
   dockAt = i;
 }
 
+/* every <details> body lives in .acc from the start, so the first tap never re-parents anything */
+$$("details").forEach((d) => {
+  const acc = document.createElement("div"), inner = document.createElement("div");
+  acc.className = "acc";
+  inner.append(...[...d.children].filter((c) => c.tagName !== "SUMMARY"));
+  acc.append(inner); d.append(acc);
+});
+function toggleAcc(d) {
+  const acc = d.querySelector(":scope > .acc");
+  if (!acc) return void (d.open = !d.open);
+  const closing = d.open && !d.classList.contains("closing");
+  const from = d.open ? acc.getBoundingClientRect().height : 0; // read before cancel: reverses from mid-way
+  const opacity = d.open ? getComputedStyle(acc).opacity : 0;
+  acc.anim?.cancel();
+  d.open = true;
+  d.classList.toggle("closing", closing);
+  const done = () => { d.open = !closing; d.classList.remove("closing"); acc.anim?.cancel(); acc.anim = null; };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !acc.animate) return done();
+  acc.anim = acc.animate(
+    [{ height: `${from}px`, opacity }, { height: `${closing ? 0 : acc.scrollHeight}px`, opacity: closing ? 0 : 1 }],
+    { duration: calm() ? 140 : 280, easing: "cubic-bezier(.22,1,.36,1)", fill: "forwards" },
+  );
+  acc.anim.onfinish = done;
+}
 document.addEventListener("click", (e) => {
-  const sum = e.target.closest("summary"), d = sum?.parentElement;
-  if (!d) return;
+  const sum = e.target.closest("summary");
+  if (!sum) return;
   e.preventDefault();
-  if (!d.querySelector(":scope > .acc")) {
-    const acc = document.createElement("div"), inner = document.createElement("div");
-    acc.className = "acc";
-    inner.append(...[...d.children].filter((c) => c !== sum));
-    acc.append(inner); d.append(acc);
-  }
-  clearTimeout(d.accTimer);
-  if (d.open && !d.classList.contains("closing")) {
-    d.classList.add("closing");
-    d.accTimer = setTimeout(() => { d.open = false; d.classList.remove("closing"); }, calm() ? 140 : 280);
-  } else {
-    if (!d.open) { d.classList.add("closing"); d.open = true; void d.offsetHeight; }
-    d.classList.remove("closing");
-  }
+  toggleAcc(sum.parentElement);
 });
 
 let drag = null;
@@ -1649,3 +1673,220 @@ function endDrag(e) {
 }
 document.addEventListener("pointerup", endDrag);
 document.addEventListener("pointercancel", endDrag);
+
+/* ---------- 0.8.1: sliding thumb + hold-and-drag on .seg, .pcats and the dock ---------- */
+function setupRail(rail) {
+  let thumb = rail.querySelector(":scope > .thumb");
+  if (!thumb) { thumb = document.createElement("i"); thumb.className = "thumb"; thumb.setAttribute("aria-hidden", "true"); rail.prepend(thumb); }
+  const buttons = () => [...rail.querySelectorAll(":scope > button")];
+  const set = (x, y, w, h) => Object.assign(thumb.style, { transform: `translate(${x}px,${y}px)`, width: `${w}px`, height: `${h}px` });
+  let drag = null, mute = false;
+  const place = () => {
+    if (drag?.live) return;
+    // .pcats is re-rendered with innerHTML: put the same thumb back and flush, so it still slides from the old spot
+    if (thumb.parentNode !== rail) { rail.prepend(thumb); void thumb.offsetWidth; }
+    const b = rail.querySelector(":scope > button.on");
+    if (b && b.offsetWidth) set(b.offsetLeft, b.offsetTop, b.offsetWidth, b.offsetHeight);
+    const fit = rail.scrollWidth <= rail.clientWidth + 1;
+    if (rail.classList.contains("fit") !== fit) rail.classList.toggle("fit", fit);
+  };
+  new MutationObserver(place).observe(rail, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+  new ResizeObserver(place).observe(rail); // window resize, sheet or tab becoming visible
+  document.fonts?.ready.then(place);
+
+  const nearest = (x) => {
+    const d = (b) => { const r = b.getBoundingClientRect(); return Math.abs(x - (r.left + r.width / 2)); };
+    return buttons().sort((a, b) => d(a) - d(b))[0];
+  };
+  const follow = (x) => {
+    const b = nearest(x), list = buttons();
+    if (!b) return;
+    const r = rail.getBoundingClientRect(), first = list[0], last = list[list.length - 1];
+    const left = clamp(x - r.left - rail.clientLeft + rail.scrollLeft - b.offsetWidth / 2, first.offsetLeft, last.offsetLeft + last.offsetWidth - b.offsetWidth);
+    set(left, b.offsetTop, b.offsetWidth, b.offsetHeight);
+    list.forEach((n) => n.classList.toggle("hover", n === b));
+  };
+  const lift = () => {
+    if (!drag || drag.live) return;
+    drag.live = true;
+    try { rail.setPointerCapture(drag.id); } catch { /* pointer already gone */ }
+    rail.classList.add("drag"); thumb.classList.add("lift");
+    follow(drag.x);
+  };
+  rail.addEventListener("pointerdown", (e) => {
+    const scrolls = rail.classList.contains("pcats") && !rail.classList.contains("fit"); // native scroll wins
+    if (drag || !e.isPrimary || scrolls) return;
+    drag = { id: e.pointerId, x: e.clientX, x0: e.clientX, y0: e.clientY, live: false, moved: false, timer: setTimeout(lift, 220) };
+  });
+  rail.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.x = e.clientX;
+    const dx = Math.abs(e.clientX - drag.x0);
+    if (dx > 8) { drag.moved = true; lift(); }
+    else if (!drag.live && Math.abs(e.clientY - drag.y0) > 8) clearTimeout(drag.timer); // vertical scroll
+    if (drag.live) follow(e.clientX);
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { live, moved, timer, x } = drag;
+    clearTimeout(timer); drag = null;
+    if (!live) return;
+    rail.classList.remove("drag"); thumb.classList.remove("lift");
+    buttons().forEach((n) => n.classList.remove("hover"));
+    // a cancel without horizontal movement is the page scrolling, not a choice
+    const b = e.type === "pointerup" || moved ? nearest(e.type === "pointerup" ? e.clientX : x) : null;
+    mute = true; setTimeout(() => (mute = false), 60); // swallow the native click that follows
+    if (b && !b.classList.contains("on")) b.click();
+    place();
+  };
+  rail.addEventListener("pointerup", end);
+  rail.addEventListener("pointercancel", end);
+  rail.addEventListener("click", (e) => { if (mute && e.isTrusted) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+$$(".seg, .pcats, .dock").forEach(setupRail);
+
+/* ---------- 0.8.1: field search ---------- */
+function filterFields() {
+  const q = $("q").value.trim().toLowerCase();
+  let hits = 0;
+  $$("#groups details.grp").forEach((d) => {
+    if (q && !d.dataset.was) d.dataset.was = d.open ? "1" : "0";
+    let n = 0;
+    d.querySelectorAll(".row").forEach((row) => {
+      const text = [row.querySelector(".k")?.textContent, row.querySelector(".v")?.textContent, ...[...row.querySelectorAll(".f, .fk")].map((i) => `${i.dataset.key || ""} ${i.value}`)].join(" ").toLowerCase();
+      const ok = !q || text.includes(q);
+      row.classList.toggle("qhide", !ok);
+      if (ok) n++;
+    });
+    d.classList.toggle("qhide", Boolean(q) && !n);
+    if (q && n) d.open = true;
+    if (!q && d.dataset.was) { d.open = d.dataset.was === "1"; delete d.dataset.was; }
+    hits += n;
+  });
+  $("q-none").hidden = !q || hits > 0;
+}
+$("q").addEventListener("input", filterFields);
+
+/* ---------- 0.8.1: copy / paste metadata (memory only, gone when the app closes) ---------- */
+function findInput(inputs, k) {
+  const names = [k.toLowerCase(), ...(ALIAS[k.toLowerCase()] || [])];
+  return inputs.find((i) => names.includes(i.dataset.key.toLowerCase()));
+}
+const fieldInputs = () => $$("#groups .f").filter((el) => el.dataset.key);
+let clip = [];
+$("md-copy").addEventListener("click", () => {
+  commitTags();
+  const m = new Map((S.info?.fields || []).filter((f) => !f.custom && f.value).map((f) => [f.key, { kind: f.kind, v: f.kind === "Date" ? toLocalDt(f.value) : f.value }]));
+  fieldInputs().forEach((el) => (el.value ? m.set(el.dataset.key, { kind: el.dataset.kind, v: el.value }) : m.delete(el.dataset.key)));
+  if (!m.size) return toast(t("md.empty"), "err");
+  clip = [...m].map(([k, o]) => ({ k, ...o }));
+  $("md-paste").disabled = false;
+  toast(t("md.copied", { n: clip.length }));
+});
+/** Copied fields this file can take. Dates only go into date fields, or the input would silently clear itself. */
+function pasteTargets() {
+  const inputs = fieldInputs();
+  return clip.map((c) => ({ ...c, el: findInput(inputs, c.k) })).filter((c) => c.el && (c.kind === "Date") === (c.el.dataset.kind === "Date"));
+}
+$("md-paste").addEventListener("click", () => {
+  const list = pasteTargets();
+  if (!list.length || S.clear) return toast(t("md.nofit"), "err");
+  $("paste-sub").textContent = t("md.sub", { n: list.length, total: clip.length });
+  $("paste-list").innerHTML = list.map((c) => `<label class="keep"><input type="checkbox" checked value="${esc(c.k)}" /><span>${esc(tf(c.k))}: ${esc(c.v.slice(0, 60))}</span></label>`).join("");
+  showOverlay("sheet-paste");
+});
+$("paste-yes").addEventListener("click", () => {
+  const picked = new Set($$("#paste-list input:checked").map((i) => i.value));
+  const list = pasteTargets().filter((c) => picked.has(c.k));
+  list.forEach((c) => setField(c.el, c.v));
+  closeOverlay();
+  toast(plural("presets.applied", list.length));
+});
+
+/* ---------- 0.8.1: strip templates (queued like any edit, written on Save) ---------- */
+const TPL = {
+  social: ["authors", "author", "artist", "comments", "comment", "company", "manager", "last modified by"],
+  work: ["authors", "author", "last modified by", "company", "manager", "comments", "comment", "program name", "software", "encoded by"],
+  gps: [],
+};
+$("strip-tpl").addEventListener("click", (e) => {
+  const name = e.target.closest("[data-tpl]")?.dataset.tpl;
+  if (!name || !S.info || S.clear) return;
+  let n = 0;
+  if (name !== "work") {
+    if (name === "social" && !$("btn-safe").hidden) { setSafe(true); n++; }
+    else if (S.info.gps && S.info.can_strip_gps) { setStripGps(true); n++; }
+  }
+  fieldInputs().forEach((el) => { if (el.value && TPL[name].includes(el.dataset.key.toLowerCase())) { setField(el, ""); n++; } });
+  toast(t(n ? "tpl.queued" : "tpl.none"), n ? "" : "err");
+});
+
+/* ---------- 0.8.1: preset export / import ---------- */
+/** Validates an exported file. Throws on anything unexpected; unknown fields are dropped. */
+function parsePresets(text) {
+  const data = JSON.parse(text);
+  if (!data || data.type !== "metra-presets" || !Array.isArray(data.presets)) throw new Error("format");
+  const known = new Set(Object.values(PRESET_FIELDS).flat());
+  const out = data.presets.slice(0, 200).flatMap((p) => {
+    if (!p || typeof p.name !== "string" || !p.name.trim() || !p.values || typeof p.values !== "object") return [];
+    const values = Object.fromEntries(Object.entries(p.values).filter(([k, v]) => known.has(k) && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.slice(0, 2000)]));
+    return Object.keys(values).length ? [{ name: p.name.trim().slice(0, 80), cat: PRESET_CATS.includes(p.cat) ? p.cat : "All", pinned: Boolean(p.pinned), values }] : [];
+  });
+  if (!out.length) throw new Error("empty");
+  return out;
+}
+$("preset-export").addEventListener("click", () => {
+  const presets = loadPresets().map(({ name, cat, pinned, values }) => ({ name, cat, pinned, values }));
+  if (!presets.length) return toast(t("presets.empty"), "err");
+  const json = JSON.stringify({ type: "metra-presets", version: 1, presets }, null, 2);
+  const file = `Metra-presets-${new Date().toISOString().slice(0, 10)}.json`;
+  if (AB()?.saveText) {
+    const r = AB().saveText(file, json);
+    if (!r) return toast(t("io.fail"), "err");
+    if (r !== "shared") { const o = JSON.parse(r); toast(t("io.saved", { name: o.name, folder: o.folder })); }
+  } else {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([json])), download: file });
+    a.click(); URL.revokeObjectURL(a.href);
+  }
+});
+$("preset-import").addEventListener("click", async () => {
+  try {
+    const src = await backend.pickOpen();
+    if (!src) return;
+    const buf = await backend.invoke("cmd_read_source", { source: src, maxBytes: 1e6 });
+    const sig = (p) => JSON.stringify([p.name, p.cat, Object.entries(p.values).sort()]);
+    const list = loadPresets(), have = new Set(list.map(sig));
+    const added = parsePresets(new TextDecoder().decode(new Uint8Array(buf))).filter((p) => !have.has(sig(p)) && have.add(sig(p)));
+    savePresets([...list, ...added.map((p, i) => ({ id: `p${Date.now()}-${i}`, ...p }))]);
+    renderPresets(); renderBatchPresets();
+    toast(t("io.imported", { n: added.length }));
+  } catch (e) { log(`Import: ${e}`); toast(t("io.bad"), "err"); }
+});
+
+/* ---------- 0.8.1: About + manual update check (no request until the button is tapped) ---------- */
+const REPO = "z4aaare/Metra-Metadata-Editor";
+const newer = (a, b) => {
+  const n = (v) => String(v).replace(/^v/i, "").split(/[-+]/)[0].split(".").map((x) => parseInt(x, 10) || 0);
+  const x = n(a), y = n(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+let releaseUrl = "";
+$("about-v").textContent = VERSION;
+$("upd-check").addEventListener("click", async () => {
+  const btn = $("upd-check"), status = (k, v) => ($("upd-status").textContent = t(k, v));
+  btn.disabled = true; $("upd-open").hidden = true; status("upd.checking");
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" }, signal: ctl.signal });
+    if (res.status === 404) return status("upd.norelease");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const r = await res.json();
+    if (!r.tag_name) throw new Error("no tag");
+    if (!newer(r.tag_name, VERSION)) return status("upd.latest", { v: VERSION });
+    releaseUrl = `https://github.com/${REPO}/releases/tag/${encodeURIComponent(r.tag_name)}`;
+    $("upd-open").hidden = false; status("upd.new", { v: r.tag_name });
+  } catch (e) { log(`Update check: ${e}`); status("upd.fail"); }
+  finally { clearTimeout(timer); btn.disabled = false; }
+});
+$("upd-open").addEventListener("click", () => backend.openUrl(releaseUrl).catch(fail));

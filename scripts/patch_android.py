@@ -134,6 +134,36 @@ os.makedirs(xml_dir, exist_ok=True)
 with open(os.path.join(xml_dir, "metra_share_paths.xml"), "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <cache-path name="metra_cache" path="." />\n    <files-path name="metra_files" path="." />\n</paths>\n')
 
+# ---- launcher shortcuts (long-press the icon) ----
+def write_res(rel, body):
+    path = os.path.join(root, "app/src/main/res", rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n' + body)
+
+
+app_id = pkg
+for gradle in glob.glob(os.path.join(root, "app/build.gradle*")):
+    found = re.search(r'applicationId\s*=?\s*"([\w.]+)"', open(gradle, encoding="utf-8").read())
+    if found:
+        app_id = found.group(1)
+SHORTCUTS = (("open", "Open file", "Buka file"), ("batch", "Batch", "Batch"), ("settings", "Settings", "Pengaturan"))
+for folder, col in (("values", 1), ("values-in", 2)):
+    write_res(f"{folder}/metra_strings.xml", "<resources>\n" + "".join(f'    <string name="metra_sc_{s[0]}">{s[col]}</string>\n' for s in SHORTCUTS) + "</resources>\n")
+write_res("xml/metra_shortcuts.xml", '<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">\n' + "".join(
+    f'    <shortcut android:shortcutId="{key}" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/metra_sc_{key}">\n'
+    f'        <intent android:action="dev.metra.editor.action.{key.upper()}" android:targetPackage="{app_id}" android:targetClass="{pkg}.MainActivity" />\n'
+    "    </shortcut>\n" for key, _, _ in SHORTCUTS) + "</shortcuts>\n")
+mf = open(manifest_path, encoding="utf-8").read()
+if "android.app.shortcuts" not in mf:
+    i = mf.find("MainActivity")
+    j = mf.find("</activity>", i if i >= 0 else 0)
+    if i < 0 or j < 0:
+        warn("unexpected AndroidManifest.xml layout")
+    mf = mf[:j] + '    <meta-data android:name="android.app.shortcuts" android:resource="@xml/metra_shortcuts" />\n        ' + mf[j:]
+    open(manifest_path, "w", encoding="utf-8").write(mf)
+    print("added app shortcuts")
+
 BRIDGE = r'''package __PKG__
 
 import android.Manifest
@@ -168,6 +198,7 @@ class MetraBridge(private val activity: Activity) {
     @Volatile private var ready: String? = null
     @Volatile private var web: WebView? = null
     @Volatile private var lastUris: List<Uri> = emptyList()
+    @Volatile private var shortcut = ""
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private val netPing = Runnable { web?.evaluateJavascript("window.__metraNet&&window.__metraNet()", null) }
 
@@ -220,6 +251,13 @@ class MetraBridge(private val activity: Activity) {
      */
     fun handle(intent: Intent?) {
         if (intent == null) return
+        val action = intent.action ?: return
+        if (action.startsWith(SHORTCUT)) { // launcher long-press shortcuts
+            shortcut = action.removePrefix(SHORTCUT).lowercase()
+            intent.action = Intent.ACTION_MAIN // never replay it
+            js("window.__metraShortcut&&window.__metraShortcut()")
+            return
+        }
         val uris: List<Uri> = when (intent.action) {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(streamExtra(intent))
@@ -230,6 +268,26 @@ class MetraBridge(private val activity: Activity) {
         lastUris = uris
         copyIncoming(uris, false)
     }
+
+    /** "open" | "batch" | "settings" | "", consumed by the read. */
+    @JavascriptInterface
+    fun takeShortcut(): String {
+        val s = shortcut
+        shortcut = ""
+        return s
+    }
+
+    /** Writes a text export (presets) to the export folder. JSON like saveToFolder, "shared" (Android < 10) or "". */
+    @JavascriptInterface
+    fun saveText(name: String, text: String): String = try {
+        val dir = File(activity.cacheDir, "export").apply { mkdirs() }
+        val f = File(dir, safeName(name))
+        f.writeText(text)
+        saveToFolder(f.absolutePath, f.name, "application/json").ifEmpty {
+            share(f.absolutePath, "application/json")
+            "shared"
+        }
+    } catch (e: Exception) { "" }
 
     /** Re-copies the last shared files (now with the original location) once the permission is granted. */
     @JavascriptInterface
@@ -546,6 +604,7 @@ class MetraBridge(private val activity: Activity) {
     }
 
     companion object {
+        private const val SHORTCUT = "dev.metra.editor.action."
         const val REQ_EXPORT_FOLDER = 7001
         const val REQ_MEDIA_LOCATION = 7002
         private const val TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION

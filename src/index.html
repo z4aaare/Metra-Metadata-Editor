@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.8.0" />
+  <meta name="app-version" content="0.8.1" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -85,6 +85,12 @@
       </div>
       <div class="card banner" id="clear-banner" hidden><span data-i="banner.clear">All metadata will be removed when you save.</span><button class="btn small" id="btn-clear-undo" data-i="undo">Undo</button></div>
       <div class="card banner" id="safe-banner" hidden><span data-i="safe.banner"></span><button class="btn small" id="btn-safe-undo" data-i="undo">Undo</button></div>
+      <div class="card" id="tools">
+        <div class="chips left"><button type="button" class="chip" id="md-copy" data-i="md.copy">Copy metadata</button><button type="button" class="chip" id="md-paste" data-i="md.paste" disabled>Paste metadata</button></div>
+        <div class="chips left" id="strip-tpl"><span data-i="tpl.title">Strip</span><button type="button" class="chip" data-tpl="social" data-i="tpl.social">Social Media</button><button type="button" class="chip" data-tpl="work" data-i="tpl.work">Work / Document</button><button type="button" class="chip" data-tpl="gps" data-i="tpl.gps">GPS Only</button></div>
+      </div>
+      <input type="search" class="in" id="q" data-i-ph="q.ph" data-i-aria="q.ph" placeholder="Search fields" autocomplete="off" />
+      <p class="note" id="q-none" data-i="q.none" hidden>No matching field.</p>
       <div id="groups"></div>
       <p class="note" id="notes"></p>
     </section>
@@ -169,7 +175,7 @@
   <button class="fab btn primary" id="fab" hidden data-i="app.save">Save</button>
 
   <nav class="dock glass" id="dock" data-i-aria="tab.sections" aria-label="Sections">
-    <i class="dock-pill" aria-hidden="true"></i>
+    <i class="thumb dock-pill" aria-hidden="true"></i>
     <button data-tab="details" class="on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg><span data-i="tab.details">Details</span></button>
     <button data-tab="batch"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg><span data-i="tab.batch">Batch</span></button>
     <button data-tab="info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span data-i="tab.info">Info</span></button>
@@ -225,6 +231,7 @@
     <p class="note" data-i="presets.note">Empty fields never overwrite existing values. Only fields this file format can store are applied.</p>
     <div class="pcats" id="preset-cats"></div>
     <div class="bpreset-box"><div class="bpreset-label" data-i="presets.available">Available presets</div><div id="preset-list"></div></div>
+    <div class="chips left"><button type="button" class="chip" id="preset-export" data-i="io.export">Export JSON</button><button type="button" class="chip" id="preset-import" data-i="io.import">Import JSON</button></div>
     <details class="newp" id="preset-form"><summary data-i="presets.new">+ New preset</summary>
       <input class="in" id="preset-name" data-i-ph="presets.name" placeholder="Preset name" />
       <label class="field"><span data-i="presets.cat">Applies to</span><select class="in" id="preset-cat"></select></label>
@@ -233,6 +240,13 @@
       <button class="btn primary block" id="preset-save" data-i="presets.save">Save preset</button>
       <button type="button" class="btn small" id="preset-cancel" data-i="presets.cancel" hidden>Cancel</button>
     </details>
+  </div>
+
+  <div class="sheet glass" id="sheet-paste" role="dialog" aria-label="Paste metadata">
+    <i class="grab"></i><h2 data-i="md.paste">Paste metadata</h2>
+    <p class="note" id="paste-sub"></p>
+    <div class="keeps" id="paste-list"></div>
+    <button class="btn primary block" id="paste-yes" data-i="md.apply">Paste selected</button>
   </div>
 
   <div class="sheet glass" id="sheet-settings" role="dialog" aria-label="Settings">
@@ -255,6 +269,10 @@
     <div class="chips left"><button type="button" class="chip" id="recent-clear" data-i="set.recent.clear">Clear</button></div>
     <h3 data-i="set.samples">Samples</h3>
     <div class="chips left"><button class="chip" data-sample="jpg">JPEG</button><button class="chip" data-sample="png">PNG</button><button class="chip" data-sample="mp3">MP3</button><button class="chip" data-sample="bin" data-i="sample.bin">Binary</button></div>
+    <h3 data-i="about.title">About</h3>
+    <p class="note"><b>Metra <span id="about-v"></span></b><br><span data-i="about.text"></span></p>
+    <div class="chips left"><button type="button" class="chip" id="upd-check" data-i="upd.check">Check for updates</button><button type="button" class="chip" id="upd-open" data-i="upd.open" hidden>Open release page</button></div>
+    <p class="note" id="upd-status" role="status"></p>
     <h3 data-i="set.activity">Activity</h3>
     <div class="log mono" id="log"></div>
     <p class="note" id="footer-note"></p>

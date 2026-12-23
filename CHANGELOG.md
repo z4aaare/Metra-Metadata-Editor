@@ -2,6 +2,24 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.8.1] - 2026-12-23
+
+### Added
+- Sliding selection pill on every segmented control and preset category bar.
+- Hold-and-drag (scrubbing) on the dock, segmented controls and non-scrolling category bars; the choice applies on release.
+- Copy / paste metadata between files, with per-field selection.
+- Preset export / import as JSON.
+- Search box to filter fields in Details.
+- Strip templates: Social Media, Work / Document, GPS Only.
+- Manual "Check for updates" (no network request until tapped) and an About section.
+- Android app shortcuts: Open file, Batch, Settings.
+
+### Changed
+- New blended dark palette; the top bar now uses the same glass as cards and the dock.
+
+### Fixed
+- Accordions no longer jump when tapped quickly; an in-flight animation reverses from its current height.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

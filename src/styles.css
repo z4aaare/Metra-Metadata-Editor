@@ -10,16 +10,16 @@
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){
-  --ink:#eef2f8; --dim:rgba(238,242,248,.6); --accent:#4aa3ff;
-  --glass:rgba(28,34,50,.5); --card:rgba(38,46,66,.5); --field:rgba(255,255,255,.09);
-  --edge:rgba(255,255,255,.14); --hi:rgba(255,255,255,.2); --shadow:rgba(0,0,0,.45); --line:rgba(255,255,255,.09);
-  --bg1:#0b1226; --bg2:#1a1740; --bg3:#07242e;
+  --ink:#f0f4fa; --dim:rgba(240,244,250,.63); --accent:#56a8ff;
+  --glass:rgba(33,42,64,.78); --card:rgba(33,42,64,.62); --field:rgba(255,255,255,.10);
+  --edge:rgba(255,255,255,.14); --hi:rgba(255,255,255,.2); --shadow:rgba(0,0,0,.45); --line:rgba(255,255,255,.10);
+  --bg1:#10182b; --bg2:#1c2244; --bg3:#0c2c38;
   --veil:rgba(8,12,24,.2); --lb:rgba(10,14,28,.55); color-scheme:dark;}}
 :root[data-theme=dark]{
-  --ink:#eef2f8; --dim:rgba(238,242,248,.6); --accent:#4aa3ff;
-  --glass:rgba(28,34,50,.5); --card:rgba(38,46,66,.5); --field:rgba(255,255,255,.09);
-  --edge:rgba(255,255,255,.14); --hi:rgba(255,255,255,.2); --shadow:rgba(0,0,0,.45); --line:rgba(255,255,255,.09);
-  --bg1:#0b1226; --bg2:#1a1740; --bg3:#07242e;
+  --ink:#f0f4fa; --dim:rgba(240,244,250,.63); --accent:#56a8ff;
+  --glass:rgba(33,42,64,.78); --card:rgba(33,42,64,.62); --field:rgba(255,255,255,.10);
+  --edge:rgba(255,255,255,.14); --hi:rgba(255,255,255,.2); --shadow:rgba(0,0,0,.45); --line:rgba(255,255,255,.10);
+  --bg1:#10182b; --bg2:#1c2244; --bg3:#0c2c38;
   --veil:rgba(8,12,24,.2); --lb:rgba(10,14,28,.55); color-scheme:dark;}
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -241,7 +241,7 @@ a {
 }
 /* Smooth mode: drop the costly effects (backdrop blur, big shadows, backdrop image) */
 [data-fx=lite] .glass,[data-fx=lite] .lightbox,[data-fx=lite] .pill-hint{-webkit-backdrop-filter:none;backdrop-filter:none}
-[data-fx=lite] .glass{background:color-mix(in srgb,var(--bg1) 92%,transparent)}
+[data-fx=lite] .glass{background:linear-gradient(var(--card),var(--card)),var(--bg1)}
 [data-fx=lite] .lightbox{background:color-mix(in srgb,var(--bg1) 94%,transparent)}
 [data-fx=lite] .card,[data-fx=lite] .glass,[data-fx=lite] .btn{box-shadow:none}
 [data-fx=lite] .bg img{display:none}
@@ -355,7 +355,7 @@ select.in option{background-color:var(--bg1);color:var(--ink)}
 /* 0.8.0: flatter surfaces */
 .btn{border-radius:var(--r-field)}
 .icon-btn.accent,.btn.primary,.opt.on,.seg button.on{box-shadow:none}
-.top{border-radius:18px;background:color-mix(in srgb,var(--bg1) 90%,transparent)}
+.top{border-radius:18px}
 .sheet{border-radius:20px 20px 0 0}.sheet.look{border-radius:16px}
 .preset,.preview img,.lb-tile{border-radius:12px}
 .mono,.hex-view,#hex-size,#props b,#look-rows b,.lb-meta,input[type=datetime-local],.in[data-key="Latitude"],.in[data-key="Longitude"],.in[data-key="Altitude"],.in[data-key="Date taken"]{font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -368,12 +368,9 @@ select.in option{background-color:var(--bg1);color:var(--ink)}
 :root{--spring:cubic-bezier(.3,1.12,.5,1);--acc:.28s}
 .panel{animation-name:tab-in;animation-duration:.26s}
 @keyframes tab-in{from{opacity:0;transform:translate(var(--dx,0),6px)}to{opacity:1;transform:none}}
-.dock-pill{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 20px)/3);border-radius:var(--r-pill);background:var(--field);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi);transform:translateX(calc(var(--i,0)*(100% + 4px)));transition:transform .38s var(--spring);pointer-events:none}
 .dock button{position:relative}
 .dock button.on{background:none;box-shadow:none}
-.acc{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--acc) var(--ease),opacity var(--acc)}
-.acc>div{min-height:0;overflow:hidden}
-.closing>.acc{grid-template-rows:0fr;opacity:0}
+.acc{overflow:hidden}
 .grp summary::after{transition:transform var(--acc) var(--ease)}
 .grp.closing summary::after{transform:rotate(45deg);margin-top:-4px}
 #raw-card summary,#hex-card summary,.newp summary{list-style:none;display:flex;align-items:center;justify-content:space-between}
@@ -386,7 +383,25 @@ details[open]:not(.closing):is(#raw-card,#hex-card,.newp)>summary::after{transfo
 .sheet>h2{touch-action:none}
 
 [data-fx=lite]{--acc:.14s}
-[data-fx=lite] .sheet,[data-fx=lite] .dock-pill{transition-duration:.18s;transition-timing-function:ease-out}
+[data-fx=lite] .sheet,[data-fx=lite] .thumb{transition-duration:.18s;transition-timing-function:ease-out}
 [data-fx=lite] .panel{animation-duration:.14s}
-[data-fx=lite] .top{background:var(--bg1)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-delay:0s!important}.glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:color-mix(in srgb,var(--bg1) 94%,transparent)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-delay:0s!important}.glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:linear-gradient(var(--card),var(--card)),var(--bg1)}}
+
+/* 0.8.1: sliding thumb + scrubbing */
+.seg,.pcats{position:relative}
+.dock{touch-action:none}
+.seg,.pcats.fit{touch-action:pan-y}
+.thumb{position:absolute;left:0;top:0;width:0;height:0;border-radius:var(--r-pill);pointer-events:none;transition:transform .38s var(--spring),width .28s var(--ease),scale .18s var(--ease)}
+.seg>.thumb{background:var(--accent)}
+.pcats>.thumb{background:var(--card);box-shadow:0 1px 4px var(--shadow);border-radius:10px}
+.dock>.thumb{background:var(--field);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi)}
+.seg button,.pcats button,.dock button{position:relative;z-index:1}
+.seg button.on,.pcats .pcat.on{background:none;box-shadow:none}
+.thumb.lift{scale:1.06;filter:brightness(1.12);box-shadow:inset 0 1px 0 var(--hi),0 6px 18px var(--shadow);transition:transform .06s linear,width .12s,scale .18s var(--ease)}
+.drag button.on{color:var(--dim)}
+.seg.drag button.hover{color:#fff}
+.pcats.drag button.hover,.dock.drag button.hover{color:var(--accent)}
+#tools .chips{margin:4px 0}
+.chip:disabled{opacity:.4}
+#q{flex:none}
+.qhide{display:none!important}
