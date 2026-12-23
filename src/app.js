@@ -100,7 +100,21 @@ function showOverlay(id) {
   if (id !== "lightbox") $("scrim").classList.add("show");
 }
 function closeOverlay() { if (overlay) history.back(); }
+/* Exit guard: a {root} entry under {home}. Armed on a tap, because Chromium may skip entries pushed without one. */
+let askExit = false;
+addEventListener("click", () => {
+  if (!overlay && history.state == null) { history.replaceState({ root: 1 }, ""); history.pushState({ home: 1 }, ""); }
+}, true);
+function confirmExit() {
+  const n = dirtyCount();
+  ask(n ? "exit.dirty" : "exit.title", n ? "exit.discard" : "exit.yes", n ? plural("discard.n", n) : "", () => {
+    if (n) resetFile(); // drops the saved session too, so discarded edits are not offered again
+    AB()?.exitApp?.();
+  });
+}
 window.addEventListener("popstate", () => {
+  if (history.state?.root && !overlay) { askExit = true; history.forward(); return; }
+  if (askExit) { askExit = false; confirmExit(); return; }
   if (overlay) hideNow();
   else if (S.tab !== "details" && !history.state?.tab) setTab("details");
 });
@@ -181,10 +195,15 @@ document.addEventListener("visibilitychange", () => {
 addEventListener("pagehide", () => saveSession(true));
 
 /* ---------- open / refresh ---------- */
-async function guarded(fn) {
+async function guarded(fn, title = "discard.title", yes = "discard.yes") {
   const n = dirtyCount();
   if (!n) return fn();
-  $("discard-sub").textContent = plural("discard.n", n);
+  ask(title, yes, plural("discard.n", n), fn);
+}
+function ask(title, yes, sub, fn) {
+  document.querySelector("#sheet-discard h2").textContent = t(title);
+  $("discard-yes").textContent = t(yes);
+  $("discard-sub").textContent = sub;
   $("discard-yes").onclick = () => { closeOverlay(); S.clear = false; S.stripGps = false; S.safe = false; fn(); };
   showOverlay("sheet-discard");
 }
@@ -285,9 +304,9 @@ function updateMap() {
   const u = mapUrl(g);
   if (m.dataset.loaded !== u) { m.dataset.loaded = u; m.src = u; } // first load, or back online: load at once
 }
-addEventListener("online", updateMap);
-addEventListener("offline", updateMap);
-window.__metraNet = () => { try { updateMap(); } catch { /* UI not ready yet */ } }; // called by the Android NetworkCallback
+addEventListener("online", () => window.__metraNet());
+addEventListener("offline", () => window.__metraNet());
+window.__metraNet = () => { try { updateMap(); if (overlay === "sheet-gps" && curGpsMode() === "pin" && $("gps-pin").hidden === isOnline()) gpsMode("pin"); } catch { /* UI not ready yet */ } }; // called by the Android NetworkCallback
 // Safety net on Android: re-check while a map is on screen, in case a connectivity callback is missed.
 setInterval(() => { if (AB() && document.visibilityState === "visible" && S.info && S.info.gps && S.tab === "details") updateMap(); }, 4000);
 
@@ -658,20 +677,138 @@ $("btn-gps-undo").addEventListener("click", () => setStripGps(false));
 
 /* ---------- add / change location: fills the GPS fields, so Save and the diff summary work as usual ---------- */
 const gpsField = (k) => document.querySelector(`#groups .f[data-key="${k}"]`);
-$("btn-gps-edit").addEventListener("click", () => {
-  [["gps-lat", "Latitude"], ["gps-lon", "Longitude"], ["gps-alt", "Altitude"]].forEach(([id, k]) => { $(id).value = String(parseFloat(gpsField(k)?.value) || (gpsField(k)?.value ? 0 : "")); });
+const GPS = [["gps-lat", "Latitude", 90], ["gps-lon", "Longitude", 180], ["gps-alt", "Altitude", 100000]];
+// "" → null, junk → NaN; accepts a decimal comma and the " m" the backend puts on altitude
+const gpsNum = (s) => { const v = String(s ?? "").trim().replace(/\s*m$/i, "").replace(",", "."); return v === "" ? null : Number(v); };
+/** Indexes of the invalid values among [lat, lon, alt]. Latitude and longitude only count as a pair. */
+function gpsBad(v, required) {
+  const pair = required || v[0] !== null || v[1] !== null;
+  return GPS.map(([, , max], i) => i).filter((i) => (v[i] === null ? i < 2 && pair : !(Math.abs(v[i]) <= GPS[i][2])));
+}
+console.assert(String(gpsBad([91, null, null])) === "0,1" && !gpsBad([null, null, null]).length && !gpsBad([-6.2, 106.8, gpsNum("5,0 m")]).length, "gpsBad");
+/** Marks the Details inputs; false when a changed location is invalid. */
+function checkFieldGps() {
+  const els = GPS.map(([, k]) => gpsField(k));
+  const touched = !S.clear && els.some((el) => el?.classList.contains("changed"));
+  const bad = touched ? gpsBad(els.map((el) => gpsNum(el?.value)), false) : [];
+  $$("#groups .gps-msg").forEach((m) => m.remove());
+  els.forEach((el, i) => {
+    if (!el) return;
+    el.classList.toggle("invalid", bad.includes(i));
+    if (bad.includes(i)) el.insertAdjacentHTML("afterend", `<p class="gps-msg" role="alert">${esc(t("gps.bad"))}</p>`);
+  });
+  return !bad.length;
+}
+const isGpsField = (el) => GPS.some(([, k]) => el.dataset.key === k);
+$("groups").addEventListener("input", (e) => { if (isGpsField(e.target)) checkFieldGps(); });
+$("groups").addEventListener("change", (e) => { if (isGpsField(e.target) && !checkFieldGps()) toast(t("gps.bad"), "err"); });
+
+/* Pin picker: plain Web Mercator tiles from OpenStreetMap, no library. */
+const PIN = { z: 1, x: 256, y: 256, at: null, drag: null };
+const world = () => 256 * 2 ** PIN.z;
+const project = (lat, lon) => {
+  const s = Math.sin((clamp(lat, -85, 85) * Math.PI) / 180);
+  return [((lon + 180) / 360) * world(), (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world()];
+};
+const unproject = (x, y) => [
+  (Math.atan(Math.sinh(Math.PI * (1 - (2 * clamp(y, 0, world())) / world()))) * 180) / Math.PI,
+  ((((x / world()) * 360) % 360) + 360) % 360 - 180,
+];
+function drawPin() {
+  const m = $("pick"), w = m.clientWidth, h = m.clientHeight;
+  if (!w) return;
+  const left = PIN.x - w / 2, top = PIN.y - h / 2, n = 2 ** PIN.z, tiles = [];
+  for (let tx = Math.floor(left / 256); tx * 256 < left + w; tx++) {
+    for (let ty = Math.max(0, Math.floor(top / 256)); ty < n && ty * 256 < top + h; ty++) {
+      tiles.push([`https://tile.openstreetmap.org/${PIN.z}/${((tx % n) + n) % n}/${ty}.png`, tx * 256 - left, ty * 256 - top]);
+    }
+  }
+  const box = $("pick-tiles"), old = [...box.children];
+  box.replaceChildren(...tiles.map(([src, x, y]) => {
+    const i = old.findIndex((o) => o.getAttribute("src") === src);
+    const img = i >= 0 ? old.splice(i, 1)[0] : Object.assign(new Image(), { src, alt: "", draggable: false });
+    img.style.transform = `translate(${x}px,${y}px)`;
+    return img;
+  }));
+  const pin = $("pick-pin");
+  pin.hidden = !PIN.at;
+  if (PIN.at) { const [x, y] = project(...PIN.at); pin.style.transform = `translate(${x - left}px,${y - top}px)`; }
+  $("pin-read").textContent = PIN.at ? PIN.at.map((v) => v.toFixed(6)).join(", ") : t("gps.pinhint");
+}
+function gpsMode(mode) {
+  $$("#gps-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.m === mode); b.setAttribute("aria-pressed", b.dataset.m === mode); });
+  const online = isOnline();
+  $("gps-manual").hidden = mode !== "manual";
+  $("gps-pin").hidden = mode !== "pin" || !online;
+  $("gps-offline").hidden = mode !== "pin" || online;
+  if (mode !== "pin" || !online) return;
+  const v = [gpsNum($("gps-lat").value), gpsNum($("gps-lon").value)];
+  PIN.at = v[0] !== null && v[1] !== null && !gpsBad([...v, null], true).length ? v : null;
+  PIN.z = PIN.at ? 13 : 1;
+  [PIN.x, PIN.y] = PIN.at ? project(...PIN.at) : [256, 256];
+  drawPin();
+}
+const curGpsMode = () => $("gps-seg").querySelector(".on").dataset.m;
+function placePin(e) {
+  const r = $("pick").getBoundingClientRect();
+  const [lat, lon] = unproject(PIN.x + e.clientX - r.left - r.width / 2, PIN.y + e.clientY - r.top - r.height / 2);
+  PIN.at = [lat, lon];
+  $("gps-lat").value = lat.toFixed(6); $("gps-lon").value = lon.toFixed(6);
+  clearGpsErr();
+  drawPin();
+}
+$("pick").addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary || e.target.closest("button, a")) return;
+  PIN.drag = { x: e.clientX, y: e.clientY, cx: PIN.x, cy: PIN.y, pin: Boolean(e.target.closest("#pick-pin")), moved: false };
+  $("pick").setPointerCapture(e.pointerId);
+});
+$("pick").addEventListener("pointermove", (e) => {
+  const d = PIN.drag;
+  if (!d) return;
+  d.moved ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6;
+  if (!d.moved) return;
+  if (d.pin) return placePin(e);
+  PIN.x = d.cx - (e.clientX - d.x); PIN.y = clamp(d.cy - (e.clientY - d.y), 0, world());
+  drawPin();
+});
+$("pick").addEventListener("pointerup", (e) => { if (PIN.drag && !PIN.drag.moved) placePin(e); PIN.drag = null; });
+$("pick").addEventListener("pointercancel", () => (PIN.drag = null));
+function zoomPin(dz) {
+  const z = clamp(PIN.z + dz, 1, 18), k = 2 ** (z - PIN.z);
+  if (PIN.at) { PIN.z = z; [PIN.x, PIN.y] = project(...PIN.at); } else { PIN.z = z; PIN.x *= k; PIN.y *= k; }
+  drawPin();
+}
+$("pick-in").addEventListener("click", () => zoomPin(1));
+$("pick-out").addEventListener("click", () => zoomPin(-1));
+new ResizeObserver(drawPin).observe($("pick"));
+$("gps-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) gpsMode(b.dataset.m); });
+$("gps-tomanual").addEventListener("click", () => gpsMode("manual"));
+function clearGpsErr() {
   $("gps-err").textContent = "";
+  GPS.forEach(([id]) => $(id).classList.remove("invalid"));
+}
+GPS.forEach(([id]) => $(id).addEventListener("input", clearGpsErr));
+
+$("btn-gps-edit").addEventListener("click", () => {
+  GPS.forEach(([id, k]) => { $(id).value = (gpsField(k)?.value || "").replace(/\s*m$/i, ""); });
+  clearGpsErr();
+  gpsMode("manual");
   showOverlay("sheet-gps");
 });
 $("gps-apply").addEventListener("click", () => {
-  const read = (id) => { const v = $(id).value.trim().replace(",", "."); return v === "" ? null : Number(v); };
-  const lat = read("gps-lat"), lon = read("gps-lon"), alt = read("gps-alt");
-  const ok = (v, max) => v !== null && Number.isFinite(v) && Math.abs(v) <= max;
-  if (!ok(lat, 90) || !ok(lon, 180) || (alt !== null && !ok(alt, 100000))) { $("gps-err").textContent = t("gps.bad"); return; }
+  const v = GPS.map(([id]) => gpsNum($(id).value)), bad = gpsBad(v, true);
+  clearGpsErr();
+  if (bad.length) {
+    bad.forEach((i) => $(GPS[i][0]).classList.add("invalid"));
+    $("gps-err").textContent = t("gps.bad");
+    toast(t("gps.bad"), "err");
+    return;
+  }
+  const [lat, lon, alt] = v;
   setStripGps(false);
   [["Latitude", lat], ["Longitude", lon], ["Altitude", alt]].forEach(([k, v]) => {
     const el = gpsField(k);
-    if (!el || (v === null ? !el.value : parseFloat(el.value) === v)) return;
+    if (!el || (v === null ? !el.value : gpsNum(el.value) === v)) return;
     el.value = v === null ? "" : String(v);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -754,10 +891,12 @@ function collectEdits() {
       if (!edits.some(([x]) => x === k)) edits.push([k, (document.querySelector(`#groups .f[data-key="${k}"]`) || {}).value || ""]);
     });
   }
-  return edits;
+  // the backend wants a decimal point and no unit
+  return edits.map(([k, v]) => (GPS.some(([, g]) => g === k) && v ? [k, String(gpsNum(v))] : [k, v]));
 }
 async function applyEdits() {
   commitTags();
+  if (!checkFieldGps()) throw new Error(t("gps.bad"));
   const path = S.path, fmt = fmtName(), common = { makeBackup: false, saveMode: "replace" };
   const inv = (c, a) => backend.invoke(c, { path, ...a });
   if (S.clear) {
@@ -874,6 +1013,7 @@ async function doSave(mode) {
 }
 function openSave() {
   commitTags();
+  if (!checkFieldGps()) return toast(t("gps.bad"), "err");
   const n = dirtyCount();
   $("save-sub").textContent = n ? plural("save.n", n) : t("save.none");
   $("save-over").hidden = S.incoming;
@@ -1574,7 +1714,7 @@ function resetFile() {
   clearSession();
   render();
 }
-function closeFile() { guarded(() => { resetFile(); toast(t("toast.closed")); }); }
+function closeFile() { guarded(() => { resetFile(); toast(t("toast.closed")); }, "exit.dirty", "exit.discard"); }
 $("btn-close").addEventListener("click", closeFile);
 $("btn-open").addEventListener("click", openFlow);
 $("btn-open-big").addEventListener("click", openFlow);
@@ -1583,7 +1723,14 @@ $$("#dock button").forEach((b) => b.addEventListener("click", () => setTab(b.dat
 function applyTheme(th) {
   if (th === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = th;
   $$("#theme-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.t === th); b.setAttribute("aria-pressed", b.dataset.t === th); });
+  syncBars();
 }
+// system bar icons must follow the in-app theme, not only the phone's
+function syncBars() {
+  const th = document.documentElement.dataset.theme;
+  AB()?.setBars?.(th ? th === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncBars);
 function applyFx(l) { document.documentElement.dataset.fx = l ? "lite" : "full"; }
 let lite = (navigator.deviceMemory || 8) <= 2; // low-RAM phones start in smooth mode
 try { const v = localStorage.getItem("metra_lite"); if (v !== null) lite = v === "1"; } catch {}

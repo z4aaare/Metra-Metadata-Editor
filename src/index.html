@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="app-version" content="0.9.0" />
+  <meta name="app-version" content="0.9.1" />
   <title>Metra</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -201,9 +201,25 @@
 
   <div class="sheet glass" id="sheet-gps" role="dialog" aria-labelledby="gps-h">
     <i class="grab"></i><h2 id="gps-h" data-i="gps.edit">Add / change location</h2>
-    <label class="note">Latitude (-90 … 90)<input id="gps-lat" type="text" autocomplete="off" style="width:100%;min-height:44px" /></label>
-    <label class="note">Longitude (-180 … 180)<input id="gps-lon" type="text" autocomplete="off" style="width:100%;min-height:44px" /></label>
-    <label class="note"><span data-i="gps.alt">Altitude in metres (optional)</span><input id="gps-alt" type="text" autocomplete="off" style="width:100%;min-height:44px" /></label>
+    <div class="seg" id="gps-seg"><button type="button" class="on" data-m="manual">Manual</button><button type="button" data-m="pin" data-i="gps.pin">Pin on map</button></div>
+    <div id="gps-manual">
+    <label class="note">Latitude (-90 … 90)<input class="in" id="gps-lat" type="text" autocomplete="off" /></label>
+    <label class="note">Longitude (-180 … 180)<input class="in" id="gps-lon" type="text" autocomplete="off" /></label>
+    <label class="note"><span data-i="gps.alt">Altitude in metres (optional)</span><input class="in" id="gps-alt" type="text" autocomplete="off" /></label>
+    </div>
+    <div id="gps-pin" hidden>
+      <div id="pick">
+        <div id="pick-tiles"></div>
+        <i id="pick-pin" hidden></i>
+        <span class="pick-zoom"><button type="button" class="btn" id="pick-in" aria-label="Zoom in">+</button><button type="button" class="btn" id="pick-out" aria-label="Zoom out">−</button></span>
+        <small>© OpenStreetMap contributors</small>
+      </div>
+      <p class="note" id="pin-read"></p>
+    </div>
+    <div id="gps-offline" hidden>
+      <p class="note" data-i="gps.offline">You are offline, so the map can't load.</p>
+      <button type="button" class="btn block" id="gps-tomanual" data-i="gps.tomanual">Type coordinates instead</button>
+    </div>
     <p class="note" id="gps-err" role="alert"></p>
     <button class="btn primary block" id="gps-apply" data-i="gps.apply">Add to changes</button>
   </div>

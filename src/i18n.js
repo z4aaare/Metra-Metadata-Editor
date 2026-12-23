@@ -2,6 +2,7 @@
    (navigator.language starting with "id" -> Indonesian, else English); Settings can override it, like the theme. */
 const EN = {
   "gps.edit": "Add / change location", "gps.ask.add": "This file has no location yet. Add one?", "gps.ask.change": "Change this location?", "gps.alt": "Altitude in metres (optional)", "gps.apply": "Add to changes", "gps.bad": "Enter a valid latitude and longitude.",
+  "gps.pin": "Pin on map", "gps.offline": "You are offline, so the map can't load.", "gps.tomanual": "Type coordinates instead", "gps.pinhint": "Tap the map to drop a pin.", "exit.title": "Exit Metra?", "exit.dirty": "Unsaved changes. Leave anyway?", "exit.yes": "Exit", "exit.discard": "Discard & leave",
   "perm.title": "Read original photo location?",
   "perm.text": "Original photo location can't be accessed yet. Enable media location permission so Metra can read and remove GPS — everything stays offline on your device. If no map appears after enabling permission, this file may simply not contain location data.",
   "perm.never": "Don't ask again",
@@ -86,7 +87,7 @@ const EN = {
   "save.n": "{n} change(s) ready to save.", "save.none": "No changes yet. You can still save an untouched copy.", "save.cancel": "Save cancelled",
   "save.copydone": "Copy saved", "save.overdone": "Original updated", "save.readonlyuri": "Android only allows read access to this file. Choose where to save a copy.",
   "save.incoming": "This file was opened from another app, so it can only be saved as a copy.",
-  "discard.title": "Discard changes?", "discard.n": "You have {n} unsaved change(s).", "discard.yes": "Discard & continue", "discard.no": "Keep editing",
+  "discard.title": "Discard changes?", "discard.n": "You have {n} unsaved change(s).", "discard.yes": "Discard & continue", "discard.no": "Cancel",
   "presets.title": "Presets", "presets.note": "Empty fields never overwrite existing values. Only fields this file format can store are applied.",
   "presets.new": "+ New preset", "presets.name": "Preset name", "presets.save": "Save preset", "presets.update": "Update preset", "presets.cancel": "Cancel", "presets.edit": "Edit", "presets.editAria": "Edit preset", "presets.apply": "Apply", "presets.del": "Delete preset", "presets.empty": "No presets yet.",
   "presets.catnote": "This category controls which file types show this preset.", "presets.saved": "Preset saved", "presets.updated": "Preset updated", "presets.need": "Add a name and at least one field", "presets.none": "This format can't store those fields",
@@ -142,6 +143,7 @@ const EN = {
 };
 const ID = {
   "gps.edit": "Tambah / ubah lokasi", "gps.ask.add": "File ini belum memiliki lokasi. Tambahkan lokasi?", "gps.ask.change": "Ganti lokasi file ini?", "gps.alt": "Ketinggian dalam meter (opsional)", "gps.apply": "Tambahkan ke perubahan", "gps.bad": "Masukkan latitude dan longitude yang valid.",
+  "gps.pin": "Pin di Peta", "gps.offline": "Kamu sedang offline, jadi peta tidak bisa dimuat.", "gps.tomanual": "Ketik koordinat saja", "gps.pinhint": "Ketuk peta untuk menaruh pin.", "exit.title": "Keluar dari Metra?", "exit.dirty": "Perubahan belum disimpan. Yakin keluar?", "exit.yes": "Keluar", "exit.discard": "Buang & Keluar",
   "perm.title": "Baca lokasi asli foto?",
   "perm.text": "Lokasi asli di foto belum bisa diakses. Aktifkan izin lokasi media agar Metra bisa membaca dan menghapus GPS asli — semua tetap offline di HP. Jika setelah diizinkan peta tetap tidak muncul, kemungkinan file ini memang tidak memiliki data lokasi.",
   "perm.never": "Jangan tanya lagi",
@@ -226,7 +228,7 @@ const ID = {
   "save.n": "{n} perubahan siap disimpan.", "save.none": "Belum ada perubahan. Anda tetap bisa menyimpan salinan apa adanya.", "save.cancel": "Penyimpanan dibatalkan",
   "save.copydone": "Salinan disimpan", "save.overdone": "File asli diperbarui", "save.readonlyuri": "Android hanya mengizinkan akses baca ke file ini. Pilih tempat untuk menyimpan salinan.",
   "save.incoming": "File ini dibuka dari aplikasi lain, jadi hanya bisa disimpan sebagai salinan.",
-  "discard.title": "Buang perubahan?", "discard.n": "Ada {n} perubahan yang belum disimpan.", "discard.yes": "Buang & lanjut", "discard.no": "Lanjut mengedit",
+  "discard.title": "Buang perubahan?", "discard.n": "Ada {n} perubahan yang belum disimpan.", "discard.yes": "Buang & lanjut", "discard.no": "Batal",
   "presets.title": "Preset", "presets.note": "Kolom kosong tidak pernah menimpa nilai yang ada. Hanya kolom yang bisa disimpan format file ini yang diterapkan.",
   "presets.new": "+ Preset baru", "presets.name": "Nama preset", "presets.save": "Simpan preset", "presets.update": "Perbarui preset", "presets.cancel": "Batal", "presets.edit": "Edit", "presets.editAria": "Ubah preset", "presets.apply": "Terapkan", "presets.del": "Hapus preset", "presets.empty": "Belum ada preset.",
   "presets.catnote": "Kategori ini menentukan jenis file tempat preset ditampilkan.", "presets.saved": "Preset disimpan", "presets.updated": "Preset diperbarui", "presets.need": "Isi nama dan minimal satu kolom", "presets.none": "Format ini tidak bisa menyimpan kolom tersebut",

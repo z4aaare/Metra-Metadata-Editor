@@ -419,3 +419,15 @@ details[open]:not(.closing):is(#raw-card,#hex-card,.newp)>summary::after{transfo
 .set-label{font-size:12px;font-weight:600;color:var(--dim)}
 #folder-set{display:flex;flex-direction:column;gap:var(--sp-2)}
 .set-group .switch{margin-top:0}
+
+/* 0.9.1: GPS validation and pin picker */
+.in.invalid,.in.invalid.changed,.in.invalid:focus{border-color:var(--danger);box-shadow:0 0 0 2px var(--danger)}
+#gps-err,.gps-msg{color:var(--danger);font-size:13px;font-weight:600}
+.sheet>#gps-seg,#gps-manual,#gps-pin,#gps-offline{flex:none}
+#pick{position:relative;height:min(260px,38vh);overflow:hidden;touch-action:none;border-radius:var(--r-field);background:var(--line);margin-top:8px}
+#pick-tiles img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none}
+#pick-pin{position:absolute;left:0;top:0;width:44px;height:44px;margin:-44px 0 0 -22px}
+#pick-pin::after{content:"";position:absolute;left:9px;top:8px;width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--danger);border:3px solid #fff}
+.pick-zoom{position:absolute;right:8px;top:8px;display:grid;gap:6px}
+.pick-zoom .btn{width:44px;height:44px;padding:0;background:var(--bg1)}
+#pick small{position:absolute;right:0;bottom:0;padding:1px 5px;font-size:10px;background:rgba(255,255,255,.8);color:#000}

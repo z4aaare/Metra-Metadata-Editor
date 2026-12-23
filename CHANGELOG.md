@@ -2,6 +2,17 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.9.1] - 2026-12-23
+
+### Added
+- Location sheet has two modes: Manual (offline) and Pin on map (OpenStreetMap tiles, online only).
+- Confirmation before leaving Metra with Back.
+- `AC-3` monochrome themed icon (Android 13+) and `#0F172A` splash screen.
+
+### Fixed
+- Invalid coordinates are highlighted and block saving, both in the location sheet and in Details.
+- System bar icons follow the in-app theme.
+
 ## [0.9.0] - 2026-12-23
 
 ### Added

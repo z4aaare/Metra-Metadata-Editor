@@ -164,6 +164,41 @@ if "android.app.shortcuts" not in mf:
     open(manifest_path, "w", encoding="utf-8").write(mf)
     print("added app shortcuts")
 
+# ---- splash: #0F172A + AC-3 logo (older Android via windowBackground, 12+ via the system splash) ----
+write_res("drawable/metra_splash.xml", '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <item><color android:color="#FF0F172A"/></item>\n'
+    '    <item android:drawable="@drawable/ic_launcher_monochrome" android:gravity="center" android:width="192dp" android:height="192dp"/>\n'
+    '</layer-list>\n')
+theme = re.search(r'android:theme="@style/([\w.]+)"', mf)
+SPLASH = {"android:windowBackground": "@drawable/metra_splash"}
+SPLASH_31 = {"android:windowSplashScreenBackground": "#FF0F172A", "android:windowSplashScreenAnimatedIcon": "@drawable/ic_launcher_monochrome"}
+
+
+def themed(xml, items):
+    block = re.search(r'<style name="%s"[^>]*?(?<!/)>.*?</style>' % re.escape(theme.group(1)), xml, re.S)
+    if not block:
+        return None
+    body = block.group(0)
+    for name, value in items.items():
+        body = re.sub(r'\s*<item name="%s"[^>]*>.*?</item>' % name, "", body, flags=re.S)
+        body = body.replace("</style>", f'    <item name="{name}">{value}</item>\n    </style>')
+    return xml[:block.start()] + body + xml[block.end():]
+
+
+for folder in ("values", "values-night"):
+    path = os.path.join(root, "app/src/main/res", folder, "themes.xml")
+    if not theme or not os.path.exists(path):
+        continue
+    base = themed(open(path, encoding="utf-8").read(), SPLASH)
+    if base is None:
+        print(f"::warning::splash theme not found in {folder}")
+        continue
+    open(path, "w", encoding="utf-8").write(base)
+    v31 = os.path.join(root, "app/src/main/res", folder + "-v31", "themes.xml")
+    os.makedirs(os.path.dirname(v31), exist_ok=True)
+    open(v31, "w", encoding="utf-8").write(themed(base, SPLASH_31))
+    print(f"patched splash theme in {folder}")
+
 BRIDGE = r'''package __PKG__
 
 import android.Manifest
@@ -203,6 +238,28 @@ class MetraBridge(private val activity: Activity) {
     private val netPing = Runnable { web?.evaluateJavascript("window.__metraNet&&window.__metraNet()", null) }
 
     /** Real internet check. WebView's navigator.onLine stays true on Wi-Fi/mobile without connectivity. */
+    @JavascriptInterface
+    fun exitApp() {
+        activity.runOnUiThread { activity.finish() }
+    }
+
+    @Suppress("DEPRECATION")
+    @JavascriptInterface
+    fun setBars(dark: Boolean) {
+        activity.runOnUiThread {
+            val w = activity.window
+            val color = android.graphics.Color.parseColor(if (dark) "#10182b" else "#dbeafe")
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                w.statusBarColor = color
+                w.navigationBarColor = color
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
+            val bars = androidx.core.view.WindowInsetsControllerCompat(w, w.decorView)
+            bars.isAppearanceLightStatusBars = !dark
+            bars.isAppearanceLightNavigationBars = !dark
+        }
+    }
+
     @JavascriptInterface
     fun isOnline(): Boolean {
         try {
