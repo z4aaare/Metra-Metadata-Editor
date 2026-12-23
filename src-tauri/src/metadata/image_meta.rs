@@ -124,7 +124,7 @@ pub fn write_png_text_metadata(
         pos = payload_end + 4;
     }
 
-    fs::write(path, out).map_err(|e| format!("Could not save PNG: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save PNG: {e}"))
 }
 
 // ---------- Full Windows-Properties EXIF / TIFF-RAW Parser ----------
@@ -446,7 +446,7 @@ pub fn update_jpeg_comment_or_strip(
         pos = seg_end;
     }
 
-    fs::write(path, out).map_err(|e| format!("Could not save JPEG: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save JPEG: {e}"))
 }
 
 /// Human-friendly shutter speed: 400/100000 -> "1/250 sec.", 5/10 -> "1/2 sec.", 3/2 -> "1.5 sec.".

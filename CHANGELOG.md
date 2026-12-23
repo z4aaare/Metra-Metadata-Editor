@@ -2,6 +2,19 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [0.9.0] - 2026-12-23
+
+### Added
+- Add or change the GPS location (latitude, longitude, optional altitude) by typing coordinates, offline.
+- Back returns from Batch / Info to Details before leaving the app.
+- SHA-256 checksum attached to each release.
+
+### Changed
+- Metadata writers save through a `.metra-tmp` file and rename it over the original.
+
+### Fixed
+- Changing a JPEG location no longer leaves the old coordinates in XMP.
+
 ## [0.8.2] - 2026-12-23
 
 ### Highlights (0.8.0–0.8.2)

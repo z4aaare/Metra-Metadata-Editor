@@ -403,3 +403,21 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
         raw_tags,
     })
 }
+
+/// `<name>.<ext>.metra-tmp` beside the target.
+pub(crate) fn tmp_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".metra-tmp");
+    s.into()
+}
+
+/// Write to a temp file, flush, then rename over the target; the temp is removed on failure.
+pub(crate) fn write_atomic(path: &std::path::Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = tmp_path(path);
+    let r = std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(data.as_ref()).and_then(|_| f.sync_all()))
+        .and_then(|_| std::fs::rename(&tmp, path));
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+    r
+}

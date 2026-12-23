@@ -399,7 +399,7 @@ pub fn write_jpeg_exif(path: &Path, edits: &[(String, String)], make_backup: boo
         Some((s, e)) if s >= ins => { out.extend(&data[ins..s]); out.extend(&data[e..]); }
         _ => out.extend(&data[ins..]),
     }
-    if edits.iter().any(|(k, _)| k == "GPS") { super::xmp::sanitize_jpeg_xmp_gps(&mut out); }
+    if edits.iter().any(|(k, _)| matches!(k.as_str(), "GPS" | "Latitude" | "Longitude")) { super::xmp::sanitize_jpeg_xmp_gps(&mut out); }
     if make_backup { create_backup(path)?; }
-    fs::write(path, out).map_err(|e| format!("Could not save JPEG: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save JPEG: {e}"))
 }

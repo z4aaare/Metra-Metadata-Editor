@@ -216,7 +216,7 @@ fn shift_offsets(buf: &mut [u8], from: usize, to: usize, old_moov_end: u64, delt
 }
 
 fn rewrite_file(path: &Path, old: &Moov, new_moov: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("metra-tmp");
+    let tmp = crate::metadata::tmp_path(path);
     let res = (|| -> Result<(), String> {
         let e = |e: std::io::Error| format!("Could not write file: {e}");
         let mut src = File::open(path).map_err(e)?;

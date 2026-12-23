@@ -226,7 +226,7 @@ pub fn safe_share(path: &Path) -> Result<(), String> {
         Ok(())
     };
     let r = run();
-    if r.is_err() { let _ = std::fs::write(path, &original); }
+    if r.is_err() { let _ = crate::metadata::write_atomic(path, &original); }
     r
 }
 
@@ -244,7 +244,7 @@ fn finish_jpeg(path: &Path, original: &[u8]) -> Result<(), String> {
     }
     let mut out = data[..jpeg_end(&data)].to_vec();
     if !icc.is_empty() && out.len() > 2 { out.splice(2..2, icc); }
-    std::fs::write(path, out).map_err(|e| format!("Could not save JPEG: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save JPEG: {e}"))
 }
 
 /// Offset just past the main image's EOI marker (the whole length when the structure is unusual).

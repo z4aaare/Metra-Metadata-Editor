@@ -1,6 +1,7 @@
 /* Lightweight i18n: English + Indonesian. Auto-detects from the system language
    (navigator.language starting with "id" -> Indonesian, else English); Settings can override it, like the theme. */
 const EN = {
+  "gps.edit": "Add / change location", "gps.ask.add": "This file has no location yet. Add one?", "gps.ask.change": "Change this location?", "gps.alt": "Altitude in metres (optional)", "gps.apply": "Add to changes", "gps.bad": "Enter a valid latitude and longitude.",
   "perm.title": "Read original photo location?",
   "perm.text": "Original photo location can't be accessed yet. Enable media location permission so Metra can read and remove GPS — everything stays offline on your device. If no map appears after enabling permission, this file may simply not contain location data.",
   "perm.never": "Don't ask again",
@@ -140,6 +141,7 @@ const EN = {
   "batch.skipped": "{n} file(s) couldn't be read and were skipped", "batch.dupes": "{n} duplicate file(s) skipped", "batch.incoming": "{n} shared files added to Batch", "batch.full": "Batch is full (500 files)",
 };
 const ID = {
+  "gps.edit": "Tambah / ubah lokasi", "gps.ask.add": "File ini belum memiliki lokasi. Tambahkan lokasi?", "gps.ask.change": "Ganti lokasi file ini?", "gps.alt": "Ketinggian dalam meter (opsional)", "gps.apply": "Tambahkan ke perubahan", "gps.bad": "Masukkan latitude dan longitude yang valid.",
   "perm.title": "Baca lokasi asli foto?",
   "perm.text": "Lokasi asli di foto belum bisa diakses. Aktifkan izin lokasi media agar Metra bisa membaca dan menghapus GPS asli — semua tetap offline di HP. Jika setelah diizinkan peta tetap tidak muncul, kemungkinan file ini memang tidak memiliki data lokasi.",
   "perm.never": "Jangan tanya lagi",

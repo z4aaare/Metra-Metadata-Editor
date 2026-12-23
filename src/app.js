@@ -100,7 +100,10 @@ function showOverlay(id) {
   if (id !== "lightbox") $("scrim").classList.add("show");
 }
 function closeOverlay() { if (overlay) history.back(); }
-window.addEventListener("popstate", hideNow);
+window.addEventListener("popstate", () => {
+  if (overlay) hideNow();
+  else if (S.tab !== "details" && !history.state?.tab) setTab("details");
+});
 $("scrim").addEventListener("click", closeOverlay);
 
 /* ---------- helpers ---------- */
@@ -238,6 +241,8 @@ function render() {
 function setTab(tab) {
   S.scroll[S.tab] = window.scrollY;
   S.tab = tab;
+  if (tab !== "details" && !history.state?.tab && !overlay) history.pushState({ tab: 1 }, "");
+  else if (tab === "details" && history.state?.tab) history.back();
   showTab();
   window.scrollTo(0, S.scroll[tab] || 0);
 }
@@ -314,7 +319,12 @@ function renderDetails() {
     const a = i.gps.altitude != null ? ` · ${i.gps.altitude.toFixed(1)} m` : "";
     $("gps-text").textContent = `${i.gps.lat.toFixed(6)}, ${i.gps.lon.toFixed(6)}${a}`;
   }
-  $("gps").hidden = !i.gps;
+  const canGps = Boolean(i.writable && i.can_strip_gps);
+  $("gps").hidden = !(i.gps || canGps);
+  if (!i.gps) $("gps-text").textContent = "";
+  $("btn-maps").hidden = $("gps").querySelector(".map-wrap").hidden = !i.gps;
+  $("btn-gps-edit").hidden = $("gps-ask").hidden = !canGps;
+  $("gps-ask").textContent = t(i.gps ? "gps.ask.change" : "gps.ask.add");
   updateMap();
 
   const by = new Map();
@@ -645,6 +655,28 @@ $("btn-maps").addEventListener("click", () => {
 /* ---------- remove location (GPS only): queued like "Remove all", applied on Save ---------- */
 $("btn-strip-gps").addEventListener("click", () => setStripGps(true));
 $("btn-gps-undo").addEventListener("click", () => setStripGps(false));
+
+/* ---------- add / change location: fills the GPS fields, so Save and the diff summary work as usual ---------- */
+const gpsField = (k) => document.querySelector(`#groups .f[data-key="${k}"]`);
+$("btn-gps-edit").addEventListener("click", () => {
+  [["gps-lat", "Latitude"], ["gps-lon", "Longitude"], ["gps-alt", "Altitude"]].forEach(([id, k]) => { $(id).value = String(parseFloat(gpsField(k)?.value) || (gpsField(k)?.value ? 0 : "")); });
+  $("gps-err").textContent = "";
+  showOverlay("sheet-gps");
+});
+$("gps-apply").addEventListener("click", () => {
+  const read = (id) => { const v = $(id).value.trim().replace(",", "."); return v === "" ? null : Number(v); };
+  const lat = read("gps-lat"), lon = read("gps-lon"), alt = read("gps-alt");
+  const ok = (v, max) => v !== null && Number.isFinite(v) && Math.abs(v) <= max;
+  if (!ok(lat, 90) || !ok(lon, 180) || (alt !== null && !ok(alt, 100000))) { $("gps-err").textContent = t("gps.bad"); return; }
+  setStripGps(false);
+  [["Latitude", lat], ["Longitude", lon], ["Altitude", alt]].forEach(([k, v]) => {
+    const el = gpsField(k);
+    if (!el || (v === null ? !el.value : parseFloat(el.value) === v)) return;
+    el.value = v === null ? "" : String(v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  closeOverlay();
+});
 
 /* ---------- XMP sidecar (RAW / TIFF) ---------- */
 $("btn-sidecar").addEventListener("click", async () => {

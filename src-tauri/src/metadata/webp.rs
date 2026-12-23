@@ -126,7 +126,7 @@ pub fn write_webp_edits(path: &Path, edits: &[(String, String)], make_backup: bo
     let new_xmp = xmp::apply(old_xmp.as_deref(), edits, strip);
     let out = assemble(&d, &cks, exif, new_xmp)?;
     if make_backup { create_backup(path)?; }
-    fs::write(path, out).map_err(|e| format!("Could not save WebP: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save WebP: {e}"))
 }
 
 pub fn strip_webp_all(path: &Path, make_backup: bool) -> Result<(), String> {
@@ -134,7 +134,7 @@ pub fn strip_webp_all(path: &Path, make_backup: bool) -> Result<(), String> {
     let cks = list_chunks(&d)?;
     let out = assemble(&d, &cks, None, None)?;
     if make_backup { create_backup(path)?; }
-    fs::write(path, out).map_err(|e| format!("Could not save WebP: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save WebP: {e}"))
 }
 
 pub fn read_xmp_and_exif(path: &Path) -> Result<(Option<Vec<u8>>, Option<String>), String> {

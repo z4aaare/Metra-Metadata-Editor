@@ -148,15 +148,20 @@ impl AFile {
             m.save_to(&mut c, w).map_err(|e| format!("Could not save tags: {e}"))?;
             let mut out = c.into_inner();
             out.truncate(out.len() - PAD.len());
-            return fs::write(path, out).map_err(|e| format!("Could not save tags: {e}"));
+            return crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save tags: {e}"));
         }
-        let mut f = OpenOptions::new().read(true).write(true).open(path).map_err(|e| format!("Could not open file for writing: {e}"))?;
+        let tmp = crate::metadata::tmp_path(path);
+        std::fs::copy(path, &tmp).map_err(|e| format!("Could not open file for writing: {e}"))?;
+        let mut f = OpenOptions::new().read(true).write(true).open(&tmp).map_err(|e| format!("Could not open file for writing: {e}"))?;
         let r = match self {
             AFile::Mpeg(x) | AFile::Padded(x, _) => x.save_to(&mut f, w), AFile::Aac(x) => x.save_to(&mut f, w), AFile::Flac(x) => x.save_to(&mut f, w),
             AFile::Vorbis(x) => x.save_to(&mut f, w), AFile::Opus(x) => x.save_to(&mut f, w), AFile::Mp4(x) => x.save_to(&mut f, w),
             AFile::Wav(x) => x.save_to(&mut f, w), AFile::Aiff(x) => x.save_to(&mut f, w),
         };
-        r.map_err(|e| format!("Could not save tags: {e}"))
+        let r = r.map_err(|e| format!("Could not save tags: {e}"))
+            .and_then(|_| f.sync_all().and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("Could not save tags: {e}")));
+        if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+        r
     }
     fn is_mpeg(&self) -> bool { matches!(self, AFile::Mpeg(_) | AFile::Padded(..)) }
     /// FLAC keeps pictures in their own blocks, not inside the Vorbis comments.
@@ -545,7 +550,7 @@ pub fn write_mp3_id3v1(
     write_padded_str(&mut tag[93..97], year);
     write_padded_str(&mut tag[97..127], comment);
     tag[127] = genre_code;
-    fs::write(path, data).map_err(|e| format!("Could not save MP3 tags: {e}"))
+    crate::metadata::write_atomic(path, data).map_err(|e| format!("Could not save MP3 tags: {e}"))
 }
 
 /// Removes all tags. MP3 drops ID3v2 + ID3v1 byte-wise (audio untouched); other formats use lofty's tag removal.
@@ -574,5 +579,5 @@ pub fn strip_mp3_tags(path: &Path, make_backup: bool) -> Result<(), String> {
         let new_len = data.len() - 128;
         data.truncate(new_len);
     }
-    fs::write(path, data).map_err(|e| format!("Could not remove MP3 tags: {e}"))
+    crate::metadata::write_atomic(path, data).map_err(|e| format!("Could not remove MP3 tags: {e}"))
 }

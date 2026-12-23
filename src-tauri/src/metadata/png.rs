@@ -226,7 +226,7 @@ pub fn write_png_edits(path: &Path, edits: &[(String, String)], make_backup: boo
     }
     flush(&mut out, &mut inserted);
     if make_backup { create_backup(path)?; }
-    fs::write(path, out).map_err(|e| format!("Could not save PNG: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save PNG: {e}"))
 }
 
 /// Removes every metadata chunk (text, XMP, EXIF, time) and keeps what is needed to draw the image.
@@ -239,7 +239,7 @@ pub fn strip_png_all(path: &Path, make_backup: bool) -> Result<(), String> {
         out.extend(&data[s..e]);
     }
     if make_backup { create_backup(path)?; }
-    fs::write(path, out).map_err(|e| format!("Could not save PNG: {e}"))
+    crate::metadata::write_atomic(path, out).map_err(|e| format!("Could not save PNG: {e}"))
 }
 
 pub fn read_xmp_and_exif(path: &Path) -> Result<(Option<Vec<u8>>, Option<String>), String> {
