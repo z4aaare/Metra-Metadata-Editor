@@ -6,11 +6,11 @@
 
 **See and clean up what your files say about you, on your phone.**
 
-[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-30343b?style=flat-square)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
-[![Android 7.0+ (API 24+, arm64)](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B%2C%20arm64)-30343b?style=flat-square)](https://github.com/z4aaare/Metra-Metadata-Editor)
-[![License MIT](https://img.shields.io/badge/License-MIT-30343b?style=flat-square)](LICENSE)
-[![Offline-first](https://img.shields.io/badge/Offline--first-30343b?style=flat-square)](#privacy-and-security)
-[![GitHub Release downloads](https://img.shields.io/github/downloads/z4aaare/Metra-Metadata-Editor/latest/total?label=GitHub%20Release%20downloads&style=flat-square&color=30343b)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
+[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-2563EB?style=flat-square&labelColor=0F172A)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
+[![Android 7.0+ (API 24+, arm64)](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B%2C%20arm64)-16A34A?style=flat-square&labelColor=0F172A)](https://github.com/z4aaare/Metra-Metadata-Editor)
+[![License MIT](https://img.shields.io/badge/License-MIT-64748B?style=flat-square&labelColor=0F172A)](LICENSE)
+[![Offline-first: No ads | No tracking](https://img.shields.io/badge/Offline--first-No%20ads%20%7C%20No%20tracking-0F766E?style=flat-square&labelColor=0F172A)](#privacy-and-security)
+[![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-2563EB?style=flat-square&labelColor=0F172A)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
 
 <sub>Open source (MIT) · no ads, no analytics, no account</sub>
 
@@ -31,10 +31,18 @@
 
 ## Screenshots
 
-|  |  |  |
-| --- | --- | --- |
-| <img src="docs/screens/home-light.png?v=1.0.0" width="200" alt="Home with recent files as tiles" /><br><sub>Home · recent files</sub> | <img src="docs/screens/photo-light.png?v=1.0.0" width="200" alt="Photo with privacy check and map" /><br><sub>Photo · privacy check and map</sub> | <img src="docs/screens/mp3-light.png?v=1.0.0" width="200" alt="MP3 editor, light" /><br><sub>MP3 editor · light</sub> |
-| <img src="docs/screens/mp3-dark.png?v=1.0.0" width="200" alt="MP3 editor, dark" /><br><sub>MP3 editor · dark</sub> | <img src="docs/screens/batch-dark.png?v=1.0.0" width="200" alt="Batch tiles, dark" /><br><sub>Batch tiles · dark</sub> | <img src="docs/screens/gps-sheet-dark.png?v=1.0.0" width="200" alt="Pin a location on the map" /><br><sub>Pin a location on the map</sub> |
+<table align="center">
+<tr>
+<td align="center" width="33%"><img src="docs/screens/home-light.png?v=1.0.0" width="220" alt="Home with recent files as tiles" /><br><sub><b>Home · recent files</b></sub></td>
+<td align="center" width="33%"><img src="docs/screens/photo-light.png?v=1.0.0" width="220" alt="Photo with privacy check and map" /><br><sub><b>Photo · privacy check and map</b></sub></td>
+<td align="center" width="33%"><img src="docs/screens/mp3-light.png?v=1.0.0" width="220" alt="MP3 editor, light" /><br><sub><b>MP3 editor · light</b></sub></td>
+</tr>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/mp3-dark.png?v=1.0.0" width="220" alt="MP3 editor, dark" /><br><sub><b>MP3 editor · dark</b></sub></td>
+<td align="center" width="33%"><img src="docs/screens/batch-dark.png?v=1.0.0" width="220" alt="Batch tiles, dark" /><br><sub><b>Batch tiles · dark</b></sub></td>
+<td align="center" width="33%"><img src="docs/screens/gps-sheet-dark.png?v=1.0.0" width="220" alt="Pin a location on the map" /><br><sub><b>Pin a location on the map</b></sub></td>
+</tr>
+</table>
 
 <sub>Screenshots use made-up sample data and stand-in map tiles, rendered from the 1.0.0 interface.</sub>
 
