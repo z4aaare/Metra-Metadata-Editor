@@ -6,18 +6,30 @@
 
 **See and clean up what your files say about you, on your phone.**
 
-Version **1.0.0** · Android 7.0+ (API 24+, arm64) · open source (MIT) · no ads, no analytics, no account
+[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-30343b?style=flat-square)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
+[![Android 7.0+ (API 24+, arm64)](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B%2C%20arm64)-30343b?style=flat-square)](https://github.com/z4aaare/Metra-Metadata-Editor)
+[![License MIT](https://img.shields.io/badge/License-MIT-30343b?style=flat-square)](LICENSE)
+[![Offline-first](https://img.shields.io/badge/Offline--first-30343b?style=flat-square)](#privacy-and-security)
+[![GitHub Release downloads](https://img.shields.io/github/downloads/z4aaare/Metra-Metadata-Editor/latest/total?label=GitHub%20Release%20downloads&style=flat-square&color=30343b)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
 
-<img src="docs/screens/home-light.png?v=1.0.0" width="230" alt="Home with recent files as tiles" />
-<img src="docs/screens/photo-light.png?v=1.0.0" width="230" alt="Photo with privacy check and map" />
-<img src="docs/screens/mp3-light.png?v=1.0.0" width="230" alt="MP3 editor, light" />
-<img src="docs/screens/mp3-dark.png?v=1.0.0" width="230" alt="MP3 editor, dark" />
-<img src="docs/screens/batch-dark.png?v=1.0.0" width="230" alt="Batch tiles, dark" />
-<img src="docs/screens/gps-sheet-dark.png?v=1.0.0" width="230" alt="Pin a location on the map" />
-
-<sub>Screenshots use made-up sample data and stand-in map tiles, rendered from the 1.0.0 interface.</sub>
+[**Download APK**](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Roadmap**](docs/ROADMAP.md) · [**Security**](SECURITY.md)
 
 </div>
+
+| **Privacy Check** | **HEIC Write (defensive)** |
+| --- | --- |
+| See at a glance whether a file carries GPS, camera or serial details, or an author name. | HEIC writing is done defensively, with unsupported layouts refused without modifying the file. |
+| **Maps (CARTO & Esri)** | **Native Android 9+ Preview & Precision Matte UI** |
+| Carto street map or Esri satellite with labels. | Native Android 9+ HEIC/HEIF preview and the Precision Matte interface in light and dark. |
+
+## Screenshots
+
+|  |  |  |
+| --- | --- | --- |
+| <img src="docs/screens/home-light.png?v=1.0.0" width="200" alt="Home with recent files as tiles" /><br><sub>Home · recent files</sub> | <img src="docs/screens/photo-light.png?v=1.0.0" width="200" alt="Photo with privacy check and map" /><br><sub>Photo · privacy check and map</sub> | <img src="docs/screens/mp3-light.png?v=1.0.0" width="200" alt="MP3 editor, light" /><br><sub>MP3 editor · light</sub> |
+| <img src="docs/screens/mp3-dark.png?v=1.0.0" width="200" alt="MP3 editor, dark" /><br><sub>MP3 editor · dark</sub> | <img src="docs/screens/batch-dark.png?v=1.0.0" width="200" alt="Batch tiles, dark" /><br><sub>Batch tiles · dark</sub> | <img src="docs/screens/gps-sheet-dark.png?v=1.0.0" width="200" alt="Pin a location on the map" /><br><sub>Pin a location on the map</sub> |
+
+<sub>Screenshots use made-up sample data and stand-in map tiles, rendered from the 1.0.0 interface.</sub>
 
 ## New in 1.0.0
 - **Precision Matte** interface in light and dark.
@@ -43,11 +55,15 @@ Also: Safe to Share, Batch edit with presets and ZIP output, copy / paste metada
 | DOCX, XLSX, PPTX, ODT, ODS, ODP, PDF | Read, edit and remove document properties. Encrypted or signed files are read-only. |
 | Any file | File info, SHA-256, header bytes (hex), timestamps, read-only flag. |
 
-### HEIC limits
+<details>
+<summary><strong>HEIC limits</strong></summary>
+
 - The file needs an existing EXIF item. Metra does not add one.
 - A change that fits is written in place. A larger one is appended only when the image data (`mdat`) is the last box.
 - Image sequences, embedded video, split or `idat`-stored metadata and other unusual layouts are refused with a message. The file is not modified.
 - Keep a copy (the default) and check the result in your gallery, since HEIC writers differ between phones.
+
+</details>
 
 ## Privacy and security
 Files are processed on your device and never uploaded. Metra uses the network only for **Check for updates** (GitHub Releases) and for **map tiles** (CARTO, Esri) while a map is shown, including the preview for a file that has a location. Those servers see your IP address and the area shown. **Open in Maps** hands the coordinates to another app when you tap it. Details: [SECURITY.md](SECURITY.md).
@@ -61,7 +77,9 @@ Edits happen on a working copy, **Save a copy** is the default, and unknown meta
 
 **Obtainium:** add this repository's URL; it follows GitHub Releases.
 
-## Build
+<details>
+<summary><strong>Build</strong></summary>
+
 You need Node, Rust (see `rust-version` in `src-tauri/Cargo.toml`), the Android SDK and NDK.
 
 ```bash
@@ -84,11 +102,17 @@ branding/    logo and launcher icons
 docs/        roadmap, release guide, screenshots
 ```
 
-## Known limits
+</details>
+
+<details>
+<summary><strong>Known limits</strong></summary>
+
 - Recent keeps access only when the file provider allows it.
 - For full GPS/EXIF, pick photos from **Files → Internal storage**.
 - Editing JPEG/PNG/WebP/HEIC EXIF drops the EXIF thumbnail.
 - Files over 512 MB are refused (HEIC writing: 256 MB). Covers must be JPEG/PNG up to 15 MB.
+
+</details>
 
 ## The honest part
 A personal side project, built with AI help and tested with unit tests, but not professionally audited. No warranty: keep backups of anything precious.
