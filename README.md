@@ -12,15 +12,22 @@
 [![Offline-first](https://img.shields.io/badge/Offline--first-30343b?style=flat-square)](#privacy-and-security)
 [![GitHub Release downloads](https://img.shields.io/github/downloads/z4aaare/Metra-Metadata-Editor/latest/total?label=GitHub%20Release%20downloads&style=flat-square&color=30343b)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
 
+<sub>Open source (MIT) · no ads, no analytics, no account</sub>
+
 [**Download APK**](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Roadmap**](docs/ROADMAP.md) · [**Security**](SECURITY.md)
 
 </div>
 
-| **Privacy Check** | **HEIC Write (defensive)** |
-| --- | --- |
-| See at a glance whether a file carries GPS, camera or serial details, or an author name. | HEIC writing is done defensively, with unsupported layouts refused without modifying the file. |
-| **Maps (CARTO & Esri)** | **Native Android 9+ Preview & Precision Matte UI** |
-| Carto street map or Esri satellite with labels. | Native Android 9+ HEIC/HEIF preview and the Precision Matte interface in light and dark. |
+<table>
+<tr>
+<td><strong>Privacy Check</strong><br>See at a glance whether a file carries GPS, camera or serial details, or an author name.</td>
+<td><strong>HEIC Write (defensive)</strong><br>HEIC writing is done defensively, with unsupported layouts refused without modifying the file.</td>
+</tr>
+<tr>
+<td><strong>Maps (CARTO &amp; Esri)</strong><br>Carto street map or Esri satellite with labels.</td>
+<td><strong>Native Android 9+ Preview &amp; Precision Matte UI</strong><br>Native Android 9+ HEIC/HEIF preview and the Precision Matte interface in light and dark.</td>
+</tr>
+</table>
 
 ## Screenshots
 
