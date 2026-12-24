@@ -8,12 +8,12 @@
 
 Version **1.0.0** · Android 7.0+ (API 24+, arm64) · open source (MIT) · no ads, no analytics, no account
 
-<img src="docs/screens/home-light.png" width="230" alt="Home with recent files as tiles" />
-<img src="docs/screens/photo-light.png" width="230" alt="Photo with privacy check and map" />
-<img src="docs/screens/mp3-light.png" width="230" alt="MP3 editor, light" />
-<img src="docs/screens/mp3-dark.png" width="230" alt="MP3 editor, dark" />
-<img src="docs/screens/batch-dark.png" width="230" alt="Batch tiles, dark" />
-<img src="docs/screens/gps-sheet-dark.png" width="230" alt="Pin a location on the map" />
+<img src="docs/screens/home-light.png?v=1.0.0" width="230" alt="Home with recent files as tiles" />
+<img src="docs/screens/photo-light.png?v=1.0.0" width="230" alt="Photo with privacy check and map" />
+<img src="docs/screens/mp3-light.png?v=1.0.0" width="230" alt="MP3 editor, light" />
+<img src="docs/screens/mp3-dark.png?v=1.0.0" width="230" alt="MP3 editor, dark" />
+<img src="docs/screens/batch-dark.png?v=1.0.0" width="230" alt="Batch tiles, dark" />
+<img src="docs/screens/gps-sheet-dark.png?v=1.0.0" width="230" alt="Pin a location on the map" />
 
 <sub>Screenshots use made-up sample data and stand-in map tiles, rendered from the 1.0.0 interface.</sub>
 
