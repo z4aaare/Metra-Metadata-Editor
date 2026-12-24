@@ -2,7 +2,7 @@
 //! never branch on formats themselves.
 use super::exif_write::{norm_tags, write_jpeg_exif};
 use super::image_meta::update_jpeg_comment_or_strip;
-use super::{audio_meta, detect_magic, doc_meta, inspect_file, png, tiff, video_meta, webp, xmp};
+use super::{audio_meta, detect_magic, doc_meta, inspect_file, isobmff, png, tiff, video_meta, webp, xmp};
 use serde::Serialize;
 use std::fs::File;
 use std::io::Read;
@@ -41,8 +41,8 @@ pub fn media_kind(fmt: &str) -> &'static str {
     else { "other" }
 }
 
-pub fn can_write(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image") || is_tiff_family(fmt) || is_audio_fmt(fmt) || is_mp4_video(fmt) || doc_meta::is_document(fmt) }
-pub fn can_clear(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image") || is_audio_fmt(fmt) || is_mp4_video(fmt) || doc_meta::is_document(fmt) }
+pub fn can_write(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image" | "HEIC Image") || is_tiff_family(fmt) || is_audio_fmt(fmt) || is_mp4_video(fmt) || doc_meta::is_document(fmt) }
+pub fn can_clear(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image" | "HEIC Image") || is_audio_fmt(fmt) || is_mp4_video(fmt) || doc_meta::is_document(fmt) }
 /// "Remove location" works for images and MP4 video; audio has no location.
 pub fn can_strip_gps(fmt: &str) -> bool { can_write(fmt) && !is_audio_fmt(fmt) && !doc_meta::is_document(fmt) }
 
@@ -60,6 +60,7 @@ pub fn save_metadata(path: &Path, edits: &[(String, String)], make_backup: bool)
         }
         "PNG Image" => png::write_png_edits(path, edits, make_backup),
         "WebP Image" => webp::write_webp_edits(path, edits, make_backup),
+        "HEIC Image" => isobmff::write_heif(path, Some(edits), make_backup),
         f if is_tiff_family(f) => tiff::write_tiff_edits(path, edits, make_backup),
         f if is_audio_fmt(f) => audio_meta::write_audio_tags(path, edits, None, false, make_backup),
         f if is_mp4_video(f) => video_meta::write_video(path, edits, make_backup),
@@ -78,6 +79,7 @@ pub fn clear_all(path: &Path, make_backup: bool) -> Result<(), String> {
         "JPEG Image" => update_jpeg_comment_or_strip(path, Some(""), true, make_backup),
         "PNG Image" => png::strip_png_all(path, make_backup),
         "WebP Image" => webp::strip_webp_all(path, make_backup),
+        "HEIC Image" => isobmff::write_heif(path, None, make_backup),
         f if is_audio_fmt(f) => audio_meta::strip_audio_tags(path, make_backup),
         f if is_mp4_video(f) => video_meta::clear_video(path, make_backup),
         f if doc_meta::is_document(f) => doc_meta::strip(path, f, make_backup),
@@ -200,7 +202,7 @@ pub fn clear_keep(path: &Path, keep: &[String]) -> Result<String, String> {
 /// Device-identifying fields that "Safe to Share" never writes back.
 const UNSAFE_TO_SHARE: [&str; 10] = ["Latitude", "Longitude", "Altitude", "Camera maker", "Camera model", "Lens maker", "Lens model", "Camera serial number", "Program name", "Date acquired"];
 
-pub fn can_safe_share(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image") }
+pub fn can_safe_share(fmt: &str) -> bool { matches!(fmt, "JPEG Image" | "PNG Image" | "WebP Image" | "HEIC Image") }
 
 /// "Safe to Share": drop every metadata block (so MakerNote, lens serial and XMP copies go too), then write back
 /// the ordinary fields. `Date taken` must survive; the file is left unchanged if anything fails.

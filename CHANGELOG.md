@@ -2,6 +2,27 @@
 
 All notable changes to Metra. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## [1.0.0] - 2026-12-24
+
+First stable release. Android only.
+
+### Added
+- HEIC: edit fields, remove location, Remove all and Safe to Share, for supported file layouts. Unsupported layouts are refused and left unchanged.
+- Native Android 9+ HEIC/HEIF preview decoding plus Camera RAW preview fallback, with safe app-storage path checks.
+- Appearance settings for Docked/Floating, optional Glass, and an optional open-file background image.
+- Privacy Check pills above Details, and a Copy coordinates button.
+- List / Tiles views for Recent and Batch.
+- Swipe left or right to move between Details, Info and Batch.
+- `SECURITY.md` and GitHub issue templates.
+
+### Changed
+- New "Precision Matte" interface: flat surfaces, hairline borders, new dark and light palettes, matching system bars.
+- Maps use Carto Voyager (Dark Matter in dark mode); Satellite is Esri imagery with Carto labels. The Details preview is the same viewer as Pin on map, replacing the OpenStreetMap embed.
+- The content security policy no longer allows OpenStreetMap hosts.
+
+### Removed
+- Sample files ("or try a sample") and the blurred photo backdrop.
+
 ## [0.9.2] - 2026-12-23
 
 ### Added

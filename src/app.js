@@ -46,7 +46,7 @@ function toast(msg, kind = "") {
   el.textContent = msg;
   el.className = `toast glass show ${kind}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = "toast glass"), kind ? 4200 : 2200);
+  toastTimer = setTimeout(() => (el.className = "toast glass"), kind === "err" ? 4200 : 2200);
 }
 const logLines = [];
 function log(m) {
@@ -54,6 +54,7 @@ function log(m) {
   logLines.length = Math.min(logLines.length, 40);
 }
 function friendly(m) {
+  if (/HEIC layout not supported/.test(m)) return t("err.heic", { why: (m.match(/\((.*)\)/) || [])[1] || "" });
   if (/damaged or not supported/i.test(m)) return t("err.doc");
   if (/document is (read-only|encrypted|signed)|metadata compressed/i.test(m)) return t("err.docro");
   if (/permission|EACCES|SecurityException/i.test(m)) return t("err.perm");
@@ -80,7 +81,7 @@ function hideNow() {
   if (!overlay) return;
   const closed = overlay;
   $(overlay).classList.remove("show");
-  if (closed === "sheet-gps") setMax(false);
+  if (closed === "sheet-gps") PICK.max(false);
   $("scrim").classList.remove("show");
   if (closed === "lightbox") {
     document.body.classList.remove("lb-open");
@@ -104,7 +105,7 @@ function showOverlay(id) {
   if (id !== "lightbox") $("scrim").classList.add("show");
 }
 // A maximized map owns one extra history entry, so closing the sheet from there steps back over both.
-function closeOverlay() { if (overlay) history.go($("sheet-gps").classList.contains("max") ? -2 : -1); }
+function closeOverlay() { if (overlay) history.go(PICK.maxed() ? -2 : -1); }
 /* Exit guard: a {root} entry under {home}. Armed on a tap, because Chromium may skip entries pushed without one. */
 let askExit = false;
 addEventListener("click", () => {
@@ -118,7 +119,8 @@ function confirmExit() {
   });
 }
 window.addEventListener("popstate", () => {
-  if ($("sheet-gps").classList.contains("max")) { setMax(false); if (history.state?.o) return; } // Back only shrinks the map
+  if (PICK.maxed()) { PICK.max(false); if (history.state?.o) return; } // Back only shrinks the map
+  if (VIEW.maxed()) { VIEW.max(false); return; }
   if (history.state?.root && !overlay) { askExit = true; history.forward(); return; }
   if (askExit) { askExit = false; confirmExit(); return; }
   if (overlay) hideNow();
@@ -147,8 +149,8 @@ function isoToLocal(iso) {
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 }
 const localToIso = (v) => (v ? new Date(v).toISOString().slice(0, 19) : "");
-async function copyText(s) {
-  try { await navigator.clipboard.writeText(s); toast(t("toast.copied")); } catch { toast(t("toast.nocopy"), "err"); }
+async function copyText(s, done = "toast.copied") {
+  try { await navigator.clipboard.writeText(s); toast(t(done), "ok"); } catch { toast(t("toast.nocopy"), "err"); }
 }
 const PATTERNS = ["{name}_edited", "{name}_clean", "{name}_{date}"];
 const pattern = () => { const p = localStorage.getItem("metra_pattern"); return PATTERNS.includes(p) ? p : PATTERNS[0]; };
@@ -169,6 +171,7 @@ function updateDirty() {
   $("fab").hidden = n === 0 || S.tab === "batch";
   $("fab").textContent = `${t("app.save")} · ${n}`;
   renderGpsState();
+  renderPrivacy();
   saveSession();
 }
 const keyOf = (el) => el.dataset.key || ((el.closest(".row").querySelector(".fk") || {}).value || "").trim();
@@ -234,7 +237,7 @@ async function openSource(src, incoming = false, realName = "", reload = false) 
     await refresh(true);
     saveSession(true);
     log(`Opened ${S.name}`);
-    if (!incoming && !/metra_sample/.test(src)) addRecent(src, S.name);
+    if (!incoming) addRecent(src, S.name);
   });
   if (!reload) offerPermission();
 }
@@ -291,36 +294,26 @@ addEventListener("resize", () => {
   document.body.classList.toggle("typing", innerHeight < baseH - 140);
 });
 
-/* map preview: stays draggable; offline state instead of a broken iframe */
-function mapUrl(g) {
-  const { lat, lon } = g;
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${lon - 0.008}%2C${lat - 0.005}%2C${lon + 0.008}%2C${lat + 0.005}&layer=mapnik&marker=${lat}%2C${lon}`;
-}
 /* navigator.onLine stays true in an Android WebView without real internet, so ask the native bridge first */
 function isOnline() {
   const b = AB();
   try { if (b && typeof b.isOnline === "function") return Boolean(b.isOnline()); } catch { /* fall back below */ }
   return navigator.onLine !== false;
 }
-let mapTimer;
 function updateMap() {
-  const g = activeGps(), m = $("map");
+  const g = activeGps();
   if (!g) return;
   const online = isOnline();
   $("map-off").hidden = online;
-  m.hidden = !online;
-  if (!online) { m.removeAttribute("src"); delete m.dataset.loaded; return; }
-  const u = mapUrl(g);
-  if (m.dataset.loaded === u) return;
-  m.dataset.loaded = u;
-  clearTimeout(mapTimer);
-  mapTimer = setTimeout(() => { if (m.dataset.loaded === u) m.src = u; }, 250); // don't reload on every keystroke
+  $("map").hidden = !online;
+  const key = `${g.lat},${g.lon}`;
+  if (VIEW.key !== key) { VIEW.key = key; VIEW.show([g.lat, g.lon], 15); } // otherwise keep the user's pan and zoom
+  else if (online) VIEW.draw();
 }
 addEventListener("online", () => window.__metraNet());
 addEventListener("offline", () => window.__metraNet());
 window.__metraNet = () => { try { updateMap(); if (overlay === "sheet-gps" && curGpsMode() === "pin" && $("gps-pin").hidden === isOnline()) gpsMode("pin"); } catch { /* UI not ready yet */ } }; // called by the Android NetworkCallback
-// Safety net on Android: re-check while a map is on screen, in case a connectivity callback is missed.
-setInterval(() => { if (AB() && document.visibilityState === "visible" && activeGps() && S.tab === "details") updateMap(); }, 4000);
+// Connectivity is handled by the Android NetworkCallback plus online/offline and Details opens.
 
 const CAT_ORDER = ["Description", "Origin", "Camera", "Image", "Advanced photo", "GPS", "Song", "More", "Audio", "Video", "Other attributes", "Other frames", "Legacy ID3v1", "PDF Document"];
 /** Location to show: the unsaved edit in Details when there is a valid one, else what the file has. */
@@ -339,7 +332,9 @@ function renderGpsState() {
   $("gps").hidden = !(g || canGps);
   $("gps-text").textContent = g ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}${g.altitude != null ? ` · ${g.altitude.toFixed(1)} m` : ""}` : "";
   $("gps-unsaved").hidden = !g?.pending;
-  $("btn-maps").hidden = $("gps").querySelector(".map-wrap").hidden = !g;
+  $("map-unsaved").hidden = !g?.pending;
+  $("btn-gps-copy").hidden = $("btn-maps").hidden = $("gps").querySelector(".map-wrap").hidden = !g;
+  if (!g && VIEW.maxed()) history.back();
   $("btn-gps-edit").hidden = $("gps-ask").hidden = !canGps;
   $("gps-ask").textContent = t(g ? "gps.ask.change" : "gps.ask.add");
   $("btn-strip-gps").hidden = S.stripGps || !(i.gps && i.can_strip_gps);
@@ -355,7 +350,7 @@ function renderDetails() {
   $("btn-clear").hidden = !i.can_clear;
   $("btn-sidecar").hidden = !isRawFamily();
   renderGpsState();
-  $("btn-safe").hidden = !(i.writable && ["JPEG Image", "PNG Image", "WebP Image"].includes(fmt));
+  $("btn-safe").hidden = !(i.writable && ["JPEG Image", "PNG Image", "WebP Image", "HEIC Image"].includes(fmt));
   $("safe-banner").hidden = !S.safe;
   $("safe-note").hidden = $("btn-safe").hidden;
   renderPermBanner();
@@ -364,6 +359,7 @@ function renderDetails() {
   $("ro-badge").hidden = Boolean(i.writable) || !(i.fields || []).length;
   $("notes").textContent = (i.notes || []).join(" ");
 
+  
   const by = new Map();
   (i.fields || []).filter((f) => !f.custom).forEach((f) => { if (!by.has(f.category)) by.set(f.category, []); by.get(f.category).push(f); });
   // fixed category order; anything not listed keeps its original order after these
@@ -540,20 +536,30 @@ async function scaled(blob) {
   const r = Math.min(1, 900 / b.width), w = Math.round(b.width * r), h = Math.round(b.height * r);
   const c = document.createElement("canvas"); c.width = w; c.height = h;
   c.getContext("2d").drawImage(b, 0, 0, w, h); b.close();
-  const c2 = document.createElement("canvas"); c2.width = 48; c2.height = Math.max(1, Math.round((48 * h) / w));
-  const x2 = c2.getContext("2d");
-  x2.filter = "blur(1.5px) saturate(1.5) brightness(1.2)"; // baked here, so no CSS filter runs every frame
-  x2.drawImage(c, 0, 0, c2.width, c2.height);
-  return [c.toDataURL("image/jpeg", 0.82), c2.toDataURL("image/jpeg", 0.6)];
+  return c.toDataURL("image/jpeg", 0.82);
+}
+async function nativePreview(path, maxPx) {
+  try {
+    if (AB() && typeof AB().decodePreview === "function") {
+      const b64 = await AB().decodePreview(path, maxPx);
+      if (b64) return `data:image/jpeg;base64,${b64}`;
+    }
+  } catch {}
+  return "";
+}
+function setPhotoBackground(src) {
+  if (src) document.documentElement.style.setProperty("--metra-photo-bg", `url("${src}")`);
+  else document.documentElement.style.removeProperty("--metra-photo-bg");
 }
 let previewTok = 0;
 async function loadPreview() {
   const tok = ++previewTok;
-  if (S.full) URL.revokeObjectURL(S.full);
-  S.full = null; $("bg-img").classList.remove("on");
+  if (S.full && S.full.startsWith("blob:")) URL.revokeObjectURL(S.full);
+  S.full = null;
+  setPhotoBackground("");
   const mime = S.info.properties.mime_type, fmt = fmtName();
   const rawLike = fmt === "TIFF / RAW Image" || fmt.startsWith("RAW (");
-  const previewable = rawLike || /^image\/(jpeg|png|gif|webp)$/.test(mime);
+  const previewable = rawLike || /^image\/(jpeg|png|gif|webp|heic|heif)$/.test(mime);
   // RAW/TIFF stay hidden until an embedded JPEG is actually found; normal images reserve the space (no layout jump)
   $("preview").hidden = rawLike || !previewable;
   $("preview-img").removeAttribute("src");
@@ -561,19 +567,42 @@ async function loadPreview() {
   if (!previewable) return;
   try {
     let buf, type = mime;
+    if (/^image\/(heic|heif)$/i.test(mime)) {
+      const native = await nativePreview(S.path, 1600);
+      if (native) {
+        if (tok !== previewTok) return;
+        $("preview-img").src = native;
+        $("preview").hidden = false;
+        S.full = native;
+        setPhotoBackground(native);
+        return;
+      }
+    }
     if (rawLike) {
       buf = await backend.invoke("cmd_read_preview", { path: S.path });
-      if (!buf || !buf.byteLength) { $("preview-none").hidden = false; return; } // RAW without a preview: say so
+      if (!buf || !buf.byteLength) {
+        const native = await nativePreview(S.path, 1600);
+        if (native) {
+          if (tok !== previewTok) return;
+          $("preview-img").src = native;
+          $("preview").hidden = false;
+          S.full = native;
+          setPhotoBackground(native);
+          return;
+        }
+        $("preview-none").hidden = false;
+        return;
+      } // RAW without a preview: say so
       type = sniff(buf); // JPEG, or the BMP made from an uncompressed RGB thumbnail
     } else buf = await backend.invoke("cmd_read_bytes", { path: S.path, maxBytes: 25e6 });
     const blob = new Blob([buf], { type });
-    const [thumb, tiny] = await scaled(blob);
+    const thumb = await scaled(blob);
     if (tok !== previewTok) return; // another file was opened meanwhile
     S.full = URL.createObjectURL(blob);
+    setPhotoBackground(S.full);
     $("preview-img").src = thumb;
     $("preview").hidden = false;
     smallThumb(blob).then((u) => patchRecent(S.source, { thumb: u }, tok)).catch(() => {});
-    $("bg-img").src = tiny; $("bg-img").classList.add("on");
   } catch { if (tok === previewTok) { $("preview").hidden = true; $("preview-none").hidden = !rawLike; } /* undecodable image: no preview */ }
 }
 
@@ -723,159 +752,183 @@ const isGpsField = (el) => GPS.some(([, k]) => el.dataset.key === k);
 $("groups").addEventListener("input", (e) => { if (isGpsField(e.target)) checkFieldGps(); });
 $("groups").addEventListener("change", (e) => { if (isGpsField(e.target) && !checkFieldGps()) toast(t("gps.bad"), "err"); });
 
-/* Pin picker: plain Web Mercator tiles (OpenStreetMap or Esri imagery), no library. */
+/* Tile maps (Details preview and pin picker): plain Web Mercator tiles, no library. */
+const CARTO = "https://basemaps.cartocdn.com/rastertiles";
+const carto = (style) => (z, x, y) => `${CARTO}/${style}/${z}/${x}/${y}@2x.png`;
+const isDark = () => { const th = document.documentElement.dataset.theme; return th ? th === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
 const LAYERS = {
-  map: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, attr: "© OpenStreetMap contributors" },
-  sat: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, attr: "© Esri, Maxar, Earthstar Geographics" }, // z/y/x
+  map: { urls: () => [carto(isDark() ? "dark_all" : "voyager")], attr: "© OpenStreetMap contributors, © CARTO" },
+  sat: { urls: () => [(z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, carto("voyager_only_labels")], attr: "© Esri, Maxar, Earthstar Geographics, © CARTO" }, // Esri is z/y/x
 };
 let layer = localStorage.getItem("metra_map_layer") === "sat" ? "sat" : "map";
+const MAPS = [];
 function setLayer(l) {
   layer = l;
   try { localStorage.setItem("metra_map_layer", l); } catch { /* preference only */ }
-  $$("#pick-layer button").forEach((b) => { b.classList.toggle("on", b.dataset.l === l); b.setAttribute("aria-pressed", b.dataset.l === l); });
-  $("pick-attr").textContent = LAYERS[l].attr;
-  drawPin();
+  MAPS.forEach((m) => m.syncLayer());
 }
-const PIN = { z: 1, x: 256, y: 256, at: null, drag: null };
-const world = () => 256 * 2 ** PIN.z;
-const project = (lat, lon) => {
-  const s = Math.sin((clamp(lat, -85, 85) * Math.PI) / 180);
-  return [((lon + 180) / 360) * world(), (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world()];
-};
-const unproject = (x, y) => [
-  (Math.atan(Math.sinh(Math.PI * (1 - (2 * clamp(y, 0, world())) / world()))) * 180) / Math.PI,
-  ((((x / world()) * 360) % 360) + 360) % 360 - 180,
-];
-function drawPin() {
-  const m = $("pick"), w = m.clientWidth, h = m.clientHeight;
-  if (!w) return;
-  const left = PIN.x - w / 2, top = PIN.y - h / 2, n = 2 ** PIN.z, tiles = [];
-  for (let tx = Math.floor(left / 256); tx * 256 < left + w; tx++) {
-    for (let ty = Math.max(0, Math.floor(top / 256)); ty < n && ty * 256 < top + h; ty++) {
-      tiles.push([LAYERS[layer].url(PIN.z, ((tx % n) + n) % n, ty), tx * 256 - left, ty * 256 - top]);
+/** `id` is the container; its controls are `${id}-tiles`, `-pin`, `-in`, `-out`, `-layer`, `-max`, `-attr`.
+ *  `onPlace` makes it a picker; `frame` is the element that goes full screen. */
+function tileMap(id, frame, onPlace) {
+  const el = $(id), box = $(`${id}-tiles`), pin = $(`${id}-pin`), V = { z: 1, x: 256, y: 256, at: null, key: "" };
+  const world = () => 256 * 2 ** V.z;
+  const project = (lat, lon) => {
+    const s = Math.sin((clamp(lat, -85, 85) * Math.PI) / 180);
+    return [((lon + 180) / 360) * world(), (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world()];
+  };
+  const unproject = (x, y) => [
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * clamp(y, 0, world())) / world()))) * 180) / Math.PI,
+    ((((x / world()) * 360) % 360) + 360) % 360 - 180,
+  ];
+  V.draw = () => {
+    const w = el.clientWidth, h = el.clientHeight;
+    if (!w || !isOnline()) return;
+    const left = V.x - w / 2, top = V.y - h / 2, n = 2 ** V.z, tiles = [];
+    LAYERS[layer].urls().forEach((url) => {
+      for (let tx = Math.floor(left / 256); tx * 256 < left + w; tx++) {
+        for (let ty = Math.max(0, Math.floor(top / 256)); ty < n && ty * 256 < top + h; ty++) tiles.push([url(V.z, ((tx % n) + n) % n, ty), tx * 256 - left, ty * 256 - top]);
+      }
+    });
+    const old = [...box.children];
+    box.replaceChildren(...tiles.map(([src, x, y]) => {
+      const i = old.findIndex((o) => o.getAttribute("src") === src && !o.dataset.bad);
+      let img = i >= 0 ? old.splice(i, 1)[0] : null;
+      if (!img) {
+        img = Object.assign(new Image(), { alt: "", draggable: false });
+        img.onerror = () => { img.dataset.bad = "1"; img.style.visibility = "hidden"; };
+        img.src = src;
+      }
+      img.style.transform = `translate(${x}px,${y}px)`;
+      return img;
+    }));
+    pin.hidden = !V.at;
+    if (V.at) { const [x, y] = project(...V.at); pin.style.transform = `translate(${x - left}px,${y - top}px)`; }
+    if (onPlace) $("pin-read").textContent = V.at ? V.at.map((v) => v.toFixed(6)).join(", ") : t("gps.pinhint");
+  };
+  V.show = (at, z) => {
+    V.at = at; V.z = at ? z : 1;
+    [V.x, V.y] = at ? project(...at) : [256, 256];
+    V.draw();
+  };
+  V.syncLayer = () => {
+    $$(`#${id}-layer button`).forEach((b) => { b.classList.toggle("on", b.dataset.l === layer); b.setAttribute("aria-pressed", b.dataset.l === layer); });
+    $(`${id}-attr`).textContent = LAYERS[layer].attr;
+    V.draw();
+  };
+  /** Zooms around a screen point when given, else around the pin (or the centre). */
+  const zoom = (dz, cx, cy) => {
+    const z = clamp(V.z + dz, 1, 18), k = 2 ** (z - V.z);
+    if (cx !== undefined) {
+      const r = el.getBoundingClientRect(), ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2;
+      V.z = z; V.x = (V.x + ox) * k - ox; V.y = clamp((V.y + oy) * k - oy, 0, world());
+    } else if (V.at) { V.z = z; [V.x, V.y] = project(...V.at); } else { V.z = z; V.x *= k; V.y *= k; }
+    V.draw();
+  };
+  const place = (e) => {
+    const r = el.getBoundingClientRect();
+    V.at = unproject(V.x + e.clientX - r.left - r.width / 2, V.y + e.clientY - r.top - r.height / 2);
+    onPlace(...V.at);
+    V.draw();
+  };
+  // One finger pans (or drags the pin), two pinch-zoom, a tap places the pin, a double tap zooms in.
+  const pts = new Map();
+  let pinch = null, tap = null, drag = null;
+  const pinchNow = () => {
+    const [a, b] = [...pts.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  const flushTap = () => { if (tap) { clearTimeout(tap.timer); if (onPlace) place(tap); tap = null; } };
+  const dropTap = () => { clearTimeout(tap?.timer); tap = null; };
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, a, .seg")) return;
+    if (e.isPrimary) { pts.clear(); pinch = null; }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    el.setPointerCapture(e.pointerId);
+    if (pts.size === 2) {
+      drag = null; dropTap();
+      const p = pinchNow(), r = el.getBoundingClientRect();
+      pinch = { ...p, k: 1 };
+      box.style.transformOrigin = `${p.x - r.left}px ${p.y - r.top}px`;
+      pin.style.opacity = "0";
+    } else if (pts.size === 1) {
+      if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > 30) flushTap();
+      drag = { x: e.clientX, y: e.clientY, cx: V.x, cy: V.y, pin: Boolean(onPlace && e.target === pin), moved: false };
     }
-  }
-  const box = $("pick-tiles"), old = [...box.children];
-  box.replaceChildren(...tiles.map(([src, x, y]) => {
-    const i = old.findIndex((o) => o.getAttribute("src") === src);
-    const img = i >= 0 ? old.splice(i, 1)[0] : Object.assign(new Image(), { src, alt: "", draggable: false });
-    img.style.transform = `translate(${x}px,${y}px)`;
-    return img;
-  }));
-  const pin = $("pick-pin");
-  pin.hidden = !PIN.at;
-  if (PIN.at) { const [x, y] = project(...PIN.at); pin.style.transform = `translate(${x - left}px,${y - top}px)`; }
-  $("pin-read").textContent = PIN.at ? PIN.at.map((v) => v.toFixed(6)).join(", ") : t("gps.pinhint");
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) {
+      if (pts.size < 2) return;
+      pinch.k = clamp(pinchNow().d / pinch.d, 2 ** (1 - V.z), 2 ** (18 - V.z));
+      box.style.transform = `scale(${pinch.k})`;
+      return;
+    }
+    if (!drag) return;
+    drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6;
+    if (!drag.moved) return;
+    dropTap();
+    if (drag.pin) return place(e);
+    V.x = drag.cx - (e.clientX - drag.x); V.y = clamp(drag.cy - (e.clientY - drag.y), 0, world());
+    V.draw();
+  });
+  const end = (e) => {
+    if (!pts.delete(e.pointerId)) return;
+    if (pinch) {
+      const { k, x, y } = pinch;
+      pinch = null;
+      box.style.transform = pin.style.opacity = "";
+      return zoom(Math.round(Math.log2(k)), x, y);
+    }
+    const d = drag;
+    drag = null;
+    if (e.type !== "pointerup" || !d || d.moved) return;
+    const { clientX, clientY } = e;
+    if (tap) { dropTap(); return zoom(1, clientX, clientY); }
+    tap = { clientX, clientY };
+    tap.timer = setTimeout(flushTap, 280);
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  V.maxed = () => frame.classList.contains("max");
+  V.max = (on) => {
+    frame.classList.toggle("max", on);
+    $(`${id}-max`).setAttribute("aria-pressed", on);
+    $(`${id}-max`).setAttribute("aria-label", t(on ? "gps.min" : "gps.max"));
+    if (frame !== $("sheet-gps")) setModalOpen(on);
+  };
+  $(`${id}-max`).addEventListener("click", () => {
+    if (V.maxed()) return history.back();
+    history.pushState({ max: 1 }, "");
+    V.max(true);
+  });
+  $(`${id}-layer`).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setLayer(b.dataset.l); });
+  $(`${id}-in`).addEventListener("click", () => zoom(1));
+  $(`${id}-out`).addEventListener("click", () => zoom(-1));
+  new ResizeObserver(() => V.draw()).observe(el);
+  MAPS.push(V);
+  return V;
 }
+const PICK = tileMap("pick", $("sheet-gps"), (lat, lon) => {
+  $("gps-lat").value = lat.toFixed(6); $("gps-lon").value = lon.toFixed(6);
+  clearGpsErr();
+});
+const VIEW = tileMap("map", document.querySelector(".map-wrap"));
+MAPS.forEach((m) => m.syncLayer());
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => MAPS.forEach((m) => m.draw()));
+$("btn-gps-copy").addEventListener("click", () => { const g = activeGps(); if (g) copyText(`${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}`, "gps.copied"); });
+
 function gpsMode(mode) {
   $$("#gps-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.m === mode); b.setAttribute("aria-pressed", b.dataset.m === mode); });
   const online = isOnline();
   $("gps-manual").hidden = mode !== "manual";
   $("gps-pin").hidden = mode !== "pin" || !online;
   $("gps-offline").hidden = mode !== "pin" || online;
-  if (mode !== "pin" || !online) { if ($("sheet-gps").classList.contains("max")) history.back(); return; }
+  if (mode !== "pin" || !online) { if (PICK.maxed()) history.back(); return; }
   const v = [gpsNum($("gps-lat").value), gpsNum($("gps-lon").value)];
-  PIN.at = v[0] !== null && v[1] !== null && !gpsBad([...v, null], true).length ? v : null;
-  PIN.z = PIN.at ? 13 : 1;
-  [PIN.x, PIN.y] = PIN.at ? project(...PIN.at) : [256, 256];
-  drawPin();
+  PICK.show(v[0] !== null && v[1] !== null && !gpsBad([...v, null], true).length ? v : null, 13);
 }
 const curGpsMode = () => $("gps-seg").querySelector(".on").dataset.m;
-function placePin(e) {
-  const r = $("pick").getBoundingClientRect();
-  const [lat, lon] = unproject(PIN.x + e.clientX - r.left - r.width / 2, PIN.y + e.clientY - r.top - r.height / 2);
-  PIN.at = [lat, lon];
-  $("gps-lat").value = lat.toFixed(6); $("gps-lon").value = lon.toFixed(6);
-  clearGpsErr();
-  drawPin();
-}
-// One finger pans or drags the pin, two pinch-zoom, a tap places the pin, a double tap zooms in.
-const PTS = new Map();
-let pinch = null, tap = null;
-const pinchNow = () => {
-  const [a, b] = [...PTS.values()];
-  return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-};
-const flushTap = () => { if (tap) { clearTimeout(tap.timer); placePin(tap); tap = null; } };
-const dropTap = () => { clearTimeout(tap?.timer); tap = null; };
-function endPinch() {
-  if (!pinch) return;
-  const { d, k, x, y } = pinch;
-  pinch = null;
-  $("pick-tiles").style.transform = $("pick-pin").style.opacity = "";
-  if (d) zoomPin(Math.round(Math.log2(k)), x, y);
-}
-$("pick").addEventListener("pointerdown", (e) => {
-  if (e.target.closest("button, a, .seg")) return;
-  if (e.isPrimary) { PTS.clear(); pinch = null; }
-  PTS.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  $("pick").setPointerCapture(e.pointerId);
-  if (PTS.size === 2) {
-    PIN.drag = null; dropTap();
-    const p = pinchNow(), r = $("pick").getBoundingClientRect();
-    pinch = { ...p, k: 1 };
-    $("pick-tiles").style.transformOrigin = `${p.x - r.left}px ${p.y - r.top}px`;
-    $("pick-pin").style.opacity = "0";
-  } else if (PTS.size === 1) {
-    if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > 30) flushTap();
-    PIN.drag = { x: e.clientX, y: e.clientY, cx: PIN.x, cy: PIN.y, pin: Boolean(e.target.closest("#pick-pin")), moved: false };
-  }
-});
-$("pick").addEventListener("pointermove", (e) => {
-  if (!PTS.has(e.pointerId)) return;
-  PTS.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinch) {
-    if (PTS.size < 2) return;
-    pinch.k = clamp(pinchNow().d / pinch.d, 2 ** (1 - PIN.z), 2 ** (18 - PIN.z));
-    $("pick-tiles").style.transform = `scale(${pinch.k})`;
-    return;
-  }
-  const d = PIN.drag;
-  if (!d) return;
-  d.moved ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6;
-  if (!d.moved) return;
-  dropTap();
-  if (d.pin) return placePin(e);
-  PIN.x = d.cx - (e.clientX - d.x); PIN.y = clamp(d.cy - (e.clientY - d.y), 0, world());
-  drawPin();
-});
-function pointerEnd(e) {
-  if (!PTS.delete(e.pointerId)) return;
-  if (pinch) return endPinch();
-  const d = PIN.drag;
-  PIN.drag = null;
-  if (e.type !== "pointerup" || !d || d.moved) return;
-  const { clientX, clientY } = e;
-  if (tap) { dropTap(); return zoomPin(1, clientX, clientY); }
-  tap = { clientX, clientY };
-  tap.timer = setTimeout(flushTap, 280);
-}
-$("pick").addEventListener("pointerup", pointerEnd);
-$("pick").addEventListener("pointercancel", pointerEnd);
-/** Zooms around a screen point when given, else around the pin (or the centre). */
-function zoomPin(dz, cx, cy) {
-  const z = clamp(PIN.z + dz, 1, 18), k = 2 ** (z - PIN.z);
-  if (cx !== undefined) {
-    const r = $("pick").getBoundingClientRect(), ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2;
-    PIN.z = z; PIN.x = (PIN.x + ox) * k - ox; PIN.y = clamp((PIN.y + oy) * k - oy, 0, world());
-  } else if (PIN.at) { PIN.z = z; [PIN.x, PIN.y] = project(...PIN.at); } else { PIN.z = z; PIN.x *= k; PIN.y *= k; }
-  drawPin();
-}
-function setMax(on) {
-  $("sheet-gps").classList.toggle("max", on);
-  $("pick-max").setAttribute("aria-pressed", on);
-  $("pick-max").setAttribute("aria-label", t(on ? "gps.min" : "gps.max"));
-}
-$("pick-max").addEventListener("click", () => {
-  if ($("sheet-gps").classList.contains("max")) return history.back();
-  history.pushState({ max: 1 }, "");
-  setMax(true);
-});
-$("pick-layer").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setLayer(b.dataset.l); });
-$("pick-in").addEventListener("click", () => zoomPin(1));
-$("pick-out").addEventListener("click", () => zoomPin(-1));
-new ResizeObserver(drawPin).observe($("pick"));
-setLayer(layer);
 $("gps-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) gpsMode(b.dataset.m); });
 $("gps-tomanual").addEventListener("click", () => gpsMode("manual"));
 function clearGpsErr() {
@@ -1052,7 +1105,8 @@ $$(".pattern-seg").forEach((seg) => seg.addEventListener("click", (e) => {
   renderPattern(); updateBatchUi();
 }));
 let done = null;
-function showDone(name, folder, share) {
+function showDone(name, folder, share, safe = false) {
+  $("done-title").textContent = t(safe ? "done.safe" : "done.title");
   done = { text: folder ? `${name}\n${folder}` : name, share };
   $("done-sub").textContent = done.text;
   $("done-share").hidden = !(share && AB());
@@ -1064,6 +1118,7 @@ $("done-ok").addEventListener("click", closeOverlay);
 
 async function doSave(mode) {
   closeOverlay();
+  const safe = S.safe || S.clear;
   await sleep(60); // let the history entry of the closing sheet pop before another sheet opens
   try {
     let saved = null;
@@ -1103,7 +1158,7 @@ async function doSave(mode) {
       saveSession(true);
       log(`Saved (${mode})`);
     });
-    if (saved) showDone(...saved);
+    if (saved) showDone(...saved, safe);
   } catch (e) { fail(e); }
 }
 function openSave() {
@@ -1126,7 +1181,7 @@ function setClear(v) { S.clear = v; $("clear-banner").hidden = !v; $("groups").c
 $("btn-clear").addEventListener("click", () => setClear(true));
 $("btn-clear-undo").addEventListener("click", () => setClear(false));
 function setSafe(v) { S.safe = v; $("safe-banner").hidden = !v; updateDirty(); }
-$("btn-safe").addEventListener("click", () => setSafe(true));
+$("btn-safe").addEventListener("click", () => { setSafe(true); toast(t("safe.queued"), "ok"); });
 $("btn-safe-undo").addEventListener("click", () => setSafe(false));
 
 /* ---------- presets (stored locally) ---------- */
@@ -1329,9 +1384,7 @@ function batchSummary() {
 }
 function updateBatchUi() {
   $("batch-count").textContent = B.files.length ? plural("batch.count", B.files.length) : "";
-  $("batch-chips").hidden = !B.files.length;
-  // name = preview, × = remove (separate, roomy touch targets)
-  $("batch-chips").innerHTML = B.files.map((f, i) => `<span class="bchip"><button type="button" class="bname" data-pv="${i}" aria-label="${esc(t("batch.preview"))}: ${esc(baseName(f))}">${esc(baseName(f))}</button><button type="button" class="bx" data-rm="${i}" aria-label="${esc(t("batch.remove"))}">×</button></span>`).join("");
+  renderBatchFiles();
   $("batch-clear").checked = B.clear;
   $("batch-keep").hidden = !B.clear;
   $$("[data-keep]").forEach((c) => { c.checked = B.keep.has(c.dataset.keep); });
@@ -1342,6 +1395,89 @@ function updateBatchUi() {
   $("batch-run").disabled = !B.files.length;
   const over = $("batch-over").checked && !isAndroid;
   $("batch-run").textContent = over ? t("batch.applyover") : B.out === "zip" ? t("batch.applyzip") : B.preset ? t("batch.applypreset") : t("batch.apply");
+}
+/* ---------- list / tiles (Recent and Batch) ---------- */
+const viewOf = (where) => (localStorage.getItem(`metra_view_${where}`) === "tiles" ? "tiles" : "list");
+function syncViewSeg(where) {
+  $$(`#${where}-view button`).forEach((b) => { const on = b.dataset.v === viewOf(where); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+}
+["recent", "batch"].forEach((where) => $(`${where}-view`).addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  try { localStorage.setItem(`metra_view_${where}`, b.dataset.v); } catch { /* preference only */ }
+  if (where === "batch") renderBatchFiles(); else renderRecent();
+}));
+const ICONS = {
+  image: '<path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01"/>',
+  audio: '<path d="M9 18V6l10-2v12M9 18a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0zm10-2a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0z"/>',
+  video: '<path d="M3 6h13v12H3zM16 10l5-3v10l-5-3"/>',
+  file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
+};
+const RAW_EXT = /^(dng|cr2|cr3|nef|arw|orf|rw2|pef|srw|raf)$/i;
+const extOf = (name) => (/\.([A-Za-z0-9]{1,5})$/.exec(name) || [])[1] || "";
+/** Square art of a tile: the thumbnail when there is one, else an icon with a format badge. */
+function tileArt(name, thumb, fmt = "") {
+  const ext = (extOf(name) || EXT[fmt] || "file").toLowerCase();
+  const kind = /^(jpe?g|png|gif|webp|heic|heif|avif|jxl|tiff?)$/.test(ext) || RAW_EXT.test(ext) ? "image"
+    : /^(mp3|m4a|flac|ogg|opus|wav|aiff?|aac|wma)$/.test(ext) ? "audio" : /^(mp4|m4v|mov|3gp|avi|wmv|asf|mkv|webm)$/.test(ext) ? "video" : "file";
+  const badge = RAW_EXT.test(ext) ? "RAW" : ext.toUpperCase();
+  return `<span class="art">${thumb ? `<img src="${esc(thumb)}" alt="" />` : `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[kind]}</svg><b>${esc(badge)}</b>`}</span>`;
+}
+/* Batch thumbnails: made one at a time, only for tiles on screen, kept in memory (never in localStorage). */
+const THUMBS = new Map(); // source -> data URL, "" when there is none
+const thumbQueue = [];
+let thumbBusy = false;
+const thumbSeen = new IntersectionObserver((entries) => entries.forEach((en) => {
+  if (!en.isIntersecting) return;
+  thumbSeen.unobserve(en.target);
+  const src = en.target.dataset.src;
+  if (!THUMBS.has(src) && !thumbQueue.includes(src)) thumbQueue.push(src);
+  pumpThumbs();
+}));
+async function makeThumb(src) {
+  const ext = extOf(baseName(src));
+  if (/^(heic|heif)$/i.test(ext) || RAW_EXT.test(ext) || /^tiff?$/i.test(ext)) {
+    const imp = await backend.invoke("cmd_peek_import", { source: src });
+    const native = await nativePreview(imp.path, 160);
+    if (native) {
+      const bytes = await (await fetch(native)).arrayBuffer();
+      return smallThumb(new Blob([bytes], { type: "image/jpeg" }));
+    }
+  }
+  if (RAW_EXT.test(ext) || /^tiff?$/i.test(ext)) {
+    const imp = await backend.invoke("cmd_peek_import", { source: src });
+    const buf = await backend.invoke("cmd_read_preview", { path: imp.path });
+    return buf && buf.byteLength ? smallThumb(new Blob([buf], { type: sniff(buf) })) : "";
+  }
+  if (ext && !/^(jpe?g|png|gif|webp)$/i.test(ext)) return "";
+  return smallThumb(new Blob([await backend.invoke("cmd_read_source", { source: src, maxBytes: 15e6 })])); // a non-image fails to decode
+}
+async function pumpThumbs() {
+  if (thumbBusy || PV.i >= 0) return; // the lightbox owns the preview copy while it is open
+  thumbBusy = true;
+  while (thumbQueue.length && PV.i < 0) {
+    const src = thumbQueue.shift();
+    let url = "";
+    try { url = await makeThumb(src); } catch { /* badge only */ }
+    THUMBS.set(src, url);
+    const el = $$("#batch-chips [data-src]").find((n) => n.dataset.src === src);
+    if (el && url) el.querySelector(".art").outerHTML = tileArt(baseName(src), url);
+  }
+  thumbBusy = false;
+}
+function renderBatchFiles() {
+  const tiles = viewOf("batch") === "tiles", box = $("batch-chips");
+  syncViewSeg("batch");
+  $("batch-view-row").hidden = box.hidden = !B.files.length;
+  box.classList.toggle("grid", tiles);
+  thumbSeen.disconnect();
+  // name = preview, × = remove (separate, roomy touch targets)
+  box.innerHTML = B.files.map((f, i) => {
+    const name = baseName(f), label = `${esc(t("batch.preview"))}: ${esc(name)}`, rm = `data-rm="${i}" aria-label="${esc(t("batch.remove"))}"`;
+    return tiles
+      ? `<div class="tile" data-src="${esc(f)}"><button type="button" class="tile-main" data-pv="${i}" aria-label="${label}">${tileArt(name, THUMBS.get(f))}<span class="tile-name">${esc(name)}</span></button><button type="button" class="tile-x" ${rm}><span>×</span></button></div>`
+      : `<span class="bchip"><button type="button" class="bname" data-pv="${i}" aria-label="${label}">${esc(name)}</button><button type="button" class="bx" ${rm}>×</button></span>`;
+  }).join("");
+  if (tiles) box.querySelectorAll("[data-src]").forEach((n) => thumbSeen.observe(n));
 }
 /** Preset picker of the Batch tab: tap a preset to apply it to every chosen file (typed fields override it). */
 function renderBatchPresets() {
@@ -1418,6 +1554,7 @@ function pvClose() {
   $("lightbox").classList.remove("lb-batch", "lb-noimg", "lb-clean");
   $("lb-panel").hidden = true; $("lb-tile").hidden = true; $("lb-img").hidden = false;
   backend.invoke("cmd_peek_clear").catch(() => {});
+  pumpThumbs();
 }
 const pvSize = () => { $("lightbox").style.setProperty("--lb-panel", `${$("lb-panel").offsetHeight + 24}px`); };
 function pvTile(info, i) {
@@ -1443,6 +1580,21 @@ async function pvImage(info, path, tok, i) {
   const mime = info.properties.mime_type, fmt = info.properties.detected_format, kind = info.media;
   const rawLike = fmt === "TIFF / RAW Image" || fmt.startsWith("RAW (");
   let buf = null, type = mime;
+  if (/^image\/(heic|heif)$/i.test(mime) || rawLike) {
+    const native = await nativePreview(path, 1600);
+    if (native) {
+      if (tok !== PV.tok) return;
+      PV.url = native;
+      const im = $("lb-img");
+      im.src = native;
+      try { await im.decode(); } catch { if (tok === PV.tok) pvTile(info, i); return; }
+      if (tok !== PV.tok) return;
+      $("lb-tile").hidden = true; im.hidden = false;
+      $("lightbox").classList.remove("lb-noimg");
+      LB.s = 1; lbApply();
+      return;
+    }
+  }
   if (rawLike) buf = await backend.invoke("cmd_read_preview", { path });
   else if (/^image\/(jpeg|png|gif|webp)$/.test(mime)) buf = await backend.invoke("cmd_read_bytes", { path, maxBytes: 25e6 });
   else if (kind === "audio" || kind === "video") { try { buf = await backend.invoke("cmd_read_cover", { path }); } catch { buf = null; } }
@@ -1535,7 +1687,7 @@ async function runBatch(edits) {
       const imps = await backend.invoke("cmd_batch_import", { sources: B.files });
       const res = await backend.invoke("cmd_batch_apply", { paths: imps.map((i) => i.path), edits, clear: B.clear, keep: [...B.keep] });
       const good = [];
-      res.forEach((r, i) => { if (r.ok) good.push({ ...r, source: B.files[i] }); else lines.push([r.name, r.message, false]); });
+      res.forEach((r, i) => { if (r.ok) good.push({ ...r, source: B.files[i] }); else lines.push([r.name, friendly(r.message), false]); });
       const label = $("busy").querySelector("span");
       if (zip) {
         // The archive is written by Rust straight to disk (streamed), then saved once like any other file.
@@ -1689,7 +1841,7 @@ function patchRecent(src, patch, tok) {
   if (tok === previewTok) saveRecent(loadRecent().map((r) => (r.src === src ? { ...r, ...patch } : r)));
 }
 async function smallThumb(blob) {
-  const b = await createImageBitmap(blob), k = Math.min(1, 320 / Math.max(b.width, b.height));
+  const b = await createImageBitmap(blob), k = Math.min(1, 160 / Math.max(b.width, b.height));
   const c = document.createElement("canvas"); c.width = Math.round(b.width * k) || 1; c.height = Math.round(b.height * k) || 1;
   c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close();
   return c.toDataURL("image/jpeg", 0.7);
@@ -1697,7 +1849,15 @@ async function smallThumb(blob) {
 function renderRecent() {
   const l = recentOn() ? loadRecent() : [];
   $("recent").hidden = !l.length;
-  $("recent-list").innerHTML = l.map((r, i) => `<button type="button" class="btn small" data-recent="${i}"><span>${esc(r.name)}</span>${r.src.startsWith("content:") && !r.persist && !openedNow.has(r.src) ? `<small>${esc(t("recent.temp"))}</small>` : ""}</button>`).join("");
+  const tiles = viewOf("recent") === "tiles", box = $("recent-list");
+  syncViewSeg("recent");
+  box.classList.toggle("grid", tiles);
+  box.innerHTML = l.map((r, i) => {
+    const temp = r.src.startsWith("content:") && !r.persist && !openedNow.has(r.src) ? `<small>${esc(t("recent.temp"))}</small>` : "";
+    return tiles
+      ? `<div class="tile"><button type="button" class="tile-main" data-recent="${i}">${tileArt(r.name, r.thumb, r.fmt)}<span class="tile-name">${esc(r.name)}</span>${temp}</button></div>`
+      : `<button type="button" class="btn small" data-recent="${i}"><span>${esc(r.name)}</span>${temp}</button>`;
+  }).join("");
 }
 let pressTimer, pressAt, longPressed = false;
 const cancelPress = () => clearTimeout(pressTimer);
@@ -1795,21 +1955,18 @@ window.__metraPerm = (granted, permanent) => {
 // also covers a grant made in the system settings screen
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncPermission(); });
 
-/* ---------- settings, samples, wiring ---------- */
+/* ---------- settings, wiring ---------- */
 $("btn-settings").addEventListener("click", () => { $("log").innerHTML = logLines.map(esc).join("<br>") || t("set.nothing"); renderFolder(); renderPattern(); renderPermSetting(); showOverlay("sheet-settings"); });
 $("opt-backup").checked = localStorage.getItem("metra_backup") !== "0";
 $("opt-backup").addEventListener("change", (e) => { try { localStorage.setItem("metra_backup", e.target.checked ? "1" : "0"); } catch {} });
 $("backup-row").hidden = isAndroid;
-$$("[data-sample]").forEach((b) => b.addEventListener("click", () => {
-  if (overlay) closeOverlay();
-  guarded(async () => { try { await openSource(await backend.invoke("cmd_create_sample_file", { kind: b.dataset.sample })); setTab("details"); } catch (e) { fail(e); } });
-}));
 function resetFile() {
   if (S.full) URL.revokeObjectURL(S.full);
+  setPhotoBackground("");
   Object.assign(S, { source: null, name: "", path: null, info: null, full: null, clear: false, stripGps: false, safe: false, scroll: {}, tab: "details", incoming: false });
   clearCover();
-  $("preview").hidden = true; $("bg-img").classList.remove("on");
-  $("map").removeAttribute("src"); delete $("map").dataset.loaded;
+  $("preview").hidden = true;
+  VIEW.key = "";
   clearSession();
   render();
 }
@@ -1823,6 +1980,7 @@ function applyTheme(th) {
   if (th === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = th;
   $$("#theme-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.t === th); b.setAttribute("aria-pressed", b.dataset.t === th); });
   syncBars();
+  MAPS.forEach((m) => m.draw());
 }
 // system bar icons must follow the in-app theme, not only the phone's
 function syncBars() {
@@ -1835,6 +1993,36 @@ let lite = (navigator.deviceMemory || 8) <= 2; // low-RAM phones start in smooth
 try { const v = localStorage.getItem("metra_lite"); if (v !== null) lite = v === "1"; } catch {}
 $("opt-lite").checked = lite; applyFx(lite);
 $("opt-lite").addEventListener("change", (e) => { applyFx(e.target.checked); try { localStorage.setItem("metra_lite", e.target.checked ? "1" : "0"); } catch {} });
+function applyAppearance() {
+  let dock = "docked", glass = false, bg = false;
+  try {
+    dock = localStorage.getItem("metra_dock") === "floating" ? "floating" : "docked";
+    glass = localStorage.getItem("metra_glass") === "on";
+    bg = glass && localStorage.getItem("metra_bg_image") === "on";
+  } catch {}
+  document.documentElement.dataset.dock = dock;
+  document.documentElement.dataset.glass = glass ? "on" : "off";
+  document.documentElement.dataset.bgImage = bg ? "on" : "off";
+  $$("#dock-seg button").forEach((b) => { b.classList.toggle("on", b.dataset.dock === dock); b.setAttribute("aria-pressed", b.dataset.dock === dock); });
+  $("opt-glass").checked = glass;
+  $("opt-bg-image").checked = bg;
+  $("opt-bg-image").disabled = !glass;
+  $("bg-image-note").hidden = glass;
+}
+$("dock-seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  try { localStorage.setItem("metra_dock", b.dataset.dock); } catch {}
+  applyAppearance();
+});
+$("opt-glass").addEventListener("change", (e) => {
+  try { localStorage.setItem("metra_glass", e.target.checked ? "on" : "off"); if (!e.target.checked) localStorage.setItem("metra_bg_image", "off"); } catch {}
+  applyAppearance();
+});
+$("opt-bg-image").addEventListener("change", (e) => {
+  try { localStorage.setItem("metra_bg_image", e.target.checked ? "on" : "off"); } catch {}
+  applyAppearance();
+});
+applyAppearance();
 let theme = "auto";
 try { theme = localStorage.getItem("metra_theme") || "auto"; } catch {}
 applyTheme(theme);
@@ -2169,3 +2357,63 @@ $("upd-check").addEventListener("click", async () => {
   finally { clearTimeout(timer); btn.disabled = false; }
 });
 $("upd-open").addEventListener("click", () => backend.openUrl(releaseUrl).catch(fail));
+
+/* ---------- privacy check: what would leave the phone with this file ---------- */
+const PRIVACY = {
+  camera: ["camera maker", "camera model", "lens maker", "lens model", "camera serial number"],
+  author: ["authors", "author", "artist", "creator", "copyright", "company", "manager", "last modified by"],
+};
+function privacyFindings() {
+  const i = S.info, found = [];
+  if (S.clear) return found;
+  if (activeGps() && !S.stripGps && !S.safe) found.push({ id: "gps" });
+  const inputs = new Map($$("#groups .f").map((el) => [el.dataset.key, el.value]));
+  Object.entries(PRIVACY).forEach(([id, keys]) => {
+    if (id === "camera" && S.safe) return;
+    const f = (i.fields || []).find((f) => keys.includes(f.key.toLowerCase())
+      && !(mediaKind() === "audio" && f.key === "Artist") // a performer credit, not the owner of the file
+      && String(inputs.has(f.key) ? inputs.get(f.key) : f.value).trim());
+    if (f) found.push({ id, cat: f.category });
+  });
+  return found;
+}
+function renderPrivacy() {
+  const i = S.info, box = $("privacy");
+  if (!i) { box.hidden = true; return; }
+  const found = privacyFindings();
+  // "Safe to share" is only claimed when this format's metadata was actually read.
+  const parsed = (i.writable || /^(HEIC|AVIF|JPEG XL) Image$/.test(fmtName())) && !(i.notes || []).some((n) => /parser note/i.test(n));
+  const pills = found.length ? found : parsed && !(i.raw_tags || []).length ? [{ id: "safe" }] : [];
+  box.hidden = !pills.length;
+  box.innerHTML = pills.map((p) => `<button type="button" class="pv-pill${p.id === "safe" ? " ok" : ""}" data-p="${p.id}" data-cat="${esc(p.cat || "")}">${esc(t(`privacy.${p.id}`))}</button>`).join("");
+}
+$("privacy").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-p]"); if (!b) return;
+  let el = b.dataset.p === "gps" ? $("gps") : b.dataset.p === "safe" ? $("btn-safe") : $$("#groups details.grp").find((d) => d.dataset.cat === b.dataset.cat);
+  if (!el || el.hidden) el = $("fmt-label");
+  if (el.tagName === "DETAILS") el.open = true;
+  el.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "center" });
+});
+
+/* ---------- swipe between Details, Info and Batch ---------- */
+const TABS = ["details", "info", "batch"];
+const NO_SWIPE = "input, textarea, select, .seg, .pcats, .map-wrap, .hex-view, .top, .dock, .fab, .sheet, .lightbox, .scrim";
+let swipe = null;
+document.addEventListener("touchstart", (e) => {
+  const p = e.touches[0];
+  swipe = e.touches.length === 1 && !overlay && !VIEW.maxed() && !e.target.closest(NO_SWIPE) ? { x: p.clientX, y: p.clientY, t: e.timeStamp } : null;
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  if (!swipe) return;
+  const p = e.touches[0], dx = Math.abs(p.clientX - swipe.x), dy = Math.abs(p.clientY - swipe.y);
+  if (e.touches.length > 1 || (dy > 24 && dy > dx)) swipe = null; // a second finger, or a vertical scroll
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (!swipe || overlay) return;
+  const p = e.changedTouches[0], dx = p.clientX - swipe.x, dy = p.clientY - swipe.y, quick = e.timeStamp - swipe.t < 700;
+  swipe = null;
+  if (!quick || Math.abs(dx) < 64 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const next = TABS[TABS.indexOf(S.tab) + (dx < 0 ? 1 : -1)];
+  if (next) setTab(next);
+}, { passive: true });
+document.addEventListener("touchcancel", () => { swipe = null; }, { passive: true });

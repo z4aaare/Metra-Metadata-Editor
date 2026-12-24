@@ -5,14 +5,7 @@ const nowIso = () => new Date().toISOString().slice(0, 19);
 const KIND = { Rating: "Rating", Tags: "Tags", "Date taken": "Date", "Date acquired": "Date", Latitude: "Coordinate", Longitude: "Coordinate", Altitude: "Coordinate", "ISO speed": "Number", "Focal length": "Number", "F-stop": "Number", Year: "Number", BPM: "Number", "Metering mode": "Enum", "Flash mode": "Enum", "White balance": "Enum", Orientation: "Enum" };
 const OPTS = { "Metering mode": ["Average", "Center Weighted Average", "Spot", "Pattern"], "Flash mode": ["No flash, compulsory", "Flash fired"], "White balance": ["Auto", "Manual"], Orientation: ["Normal", "Rotate 90 CW", "Rotate 180", "Rotate 270 CW"] };
 const F = (key, value, category, editable = false, custom = false) => ({ key, value, category, editable, kind: editable ? KIND[key] || "Text" : "Text", options: OPTS[key] || [], multiline: ["Lyrics", "Comment", "Comments"].includes(key), custom, id: "" });
-const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
 
-function sampleBytes(kind) {
-  if (kind === "png") return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, ...ascii("IHDR"), 0, 0, 0, 128, 0, 0, 0, 128, 8, 2, 0, 0, 0, ...ascii("tEXtTitle\0Sample PNG"), ...ascii("IEND")]);
-  if (kind === "mp3") return new Uint8Array([0xff, 0xfb, 0x90, 0, ...ascii("Demo Track padding"), ...ascii("TAG"), ...Array(125).fill(0)]);
-  if (kind === "jpg") return new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 1, 0x83, ...ascii("Exif\0\0II*\0"), ...Array(300).fill(0x11), 0xff, 0xd9]);
-  return new Uint8Array([...ascii("METRA_UNIVERSAL_BINARY_SAMPLE_2026"), 0, 1, 2, 3]);
-}
 function inspectOf(f) {
   const b = f.bytes, t = nowIso();
   const fmt = f.kind === "png" ? ["PNG Image", "image/png"] : f.kind === "jpg" ? ["JPEG Image", "image/jpeg"] : f.kind === "mp3" ? ["MP3 Audio", "audio/mpeg"] : ["Binary / Unknown", "application/octet-stream"];
@@ -55,11 +48,6 @@ function canvasPng() {
   return new Promise((r) => c.toBlob((b) => b.arrayBuffer().then(r), "image/png"));
 }
 const cmds = {
-  async cmd_create_sample_file({ kind }) {
-    const path = `mock://sample.${kind}`;
-    files.set(path, { path, name: `sample.${kind}`, kind, bytes: sampleBytes(kind), m: nowIso(), a: nowIso(), ro: false, text: [["Title", "Sample PNG"], ["Author", "Metra"]], exif: { "Camera maker": "Xiaomi", "Camera model": "Metra Test Camera", "F-stop": "f/1.7", "Exposure time": "1/250 sec.", "ISO speed": "ISO-50", "Focal length": "5 mm", "Program name": "MediaTek Camera Application", "Date taken": "2026:12:09 09:00:00", "Metering mode": "Pattern", Latitude: "-6.328000", Longitude: "106.400000", Altitude: "5.0 m" }, id3: { Title: "Demo Track", Artist: "Metra", Album: "Test Suite", Year: "2026", Track: "1/10", Genre: "Electronic" }, cover: kind === "mp3" ? null : undefined });
-    return path;
-  },
   async cmd_import_file({ source }) { const f = files.get(source); return { path: source, name: f.name }; },
   async cmd_inspect_file({ path }) { return inspectOf(files.get(path)); },
   async cmd_read_bytes() { return canvasPng(); },

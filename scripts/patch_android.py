@@ -226,6 +226,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLConnection
+import java.io.ByteArrayOutputStream
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.util.Base64
 
 /** Exposed to the WebView as window.MetraAndroid. Everything here is best effort and never throws into JS. */
 class MetraBridge(private val activity: Activity) {
@@ -236,6 +241,66 @@ class MetraBridge(private val activity: Activity) {
     @Volatile private var shortcut = ""
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private val netPing = Runnable { web?.evaluateJavascript("window.__metraNet&&window.__metraNet()", null) }
+
+    /** Decode a preview only from app-owned storage and return it as base64 JPEG. */
+    @JavascriptInterface
+    fun decodePreview(path: String, maxPx: Int): String? {
+        try {
+            val maxSide = maxPx.coerceIn(16, 1600)
+            val file = File(path)
+            val canonical = file.canonicalFile
+            val roots = listOf(activity.filesDir.canonicalFile, activity.cacheDir.canonicalFile)
+            if (!roots.any { root -> canonical.path == root.path || canonical.path.startsWith(root.path + File.separator) }) return null
+            if (!canonical.isFile) return null
+
+            var bitmap: Bitmap? = null
+            var fromBitmapFactory = false
+            if (Build.VERSION.SDK_INT >= 28) {
+                try {
+                    bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(canonical)) { decoder, info, _ ->
+                        val width = info.size.width
+                        val height = info.size.height
+                        if (width > 0 && height > 0) {
+                            val scale = maxSide.toFloat() / maxOf(width, height).toFloat()
+                            decoder.setTargetSize(
+                                if (scale < 1f) maxOf(1, (width * scale).toInt()) else width,
+                                if (scale < 1f) maxOf(1, (height * scale).toInt()) else height
+                            )
+                        }
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                } catch (_: Throwable) {
+                    bitmap = null
+                }
+            }
+            if (bitmap == null) {
+                fromBitmapFactory = true
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(canonical.absolutePath, bounds)
+                val sw = bounds.outWidth
+                val sh = bounds.outHeight
+                if (sw <= 0 || sh <= 0) return null
+                var sample = 1
+                while (maxOf(sw, sh) / sample > maxSide && sample < 1 shl 12) {
+                    sample *= 2
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
+                bitmap = BitmapFactory.decodeFile(canonical.absolutePath, opts)
+            }
+            val out = bitmap ?: return null
+            try {
+                val stream = ByteArrayOutputStream()
+                if (!out.compress(Bitmap.CompressFormat.JPEG, 82, stream)) return null
+                val bytes = stream.toByteArray()
+                if (bytes.isEmpty()) return null
+                return Base64.encodeToString(bytes, Base64.NO_WRAP)
+            } finally {
+                if (fromBitmapFactory) out.recycle()
+            }
+        } catch (_: Throwable) {
+            return null
+        }
+    }
 
     /** Real internet check. WebView's navigator.onLine stays true on Wi-Fi/mobile without connectivity. */
     @JavascriptInterface
@@ -248,7 +313,7 @@ class MetraBridge(private val activity: Activity) {
     fun setBars(dark: Boolean) {
         activity.runOnUiThread {
             val w = activity.window
-            val color = android.graphics.Color.parseColor(if (dark) "#10182b" else "#dbeafe")
+            val color = android.graphics.Color.parseColor(if (dark) "#0B0F19" else "#F5F6F8")
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 w.statusBarColor = color
                 w.navigationBarColor = color

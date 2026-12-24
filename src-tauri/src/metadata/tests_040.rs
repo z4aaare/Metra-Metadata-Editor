@@ -324,11 +324,11 @@ fn bx(ty: &[u8; 4], p: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn heic_exif_is_read_and_read_only() {
+fn avif_exif_is_read_and_read_only() {
     let tiff = build_exif(None, &[e("Title", "Heif title"), e("Camera model", "Phone"), e("Latitude", "5"), e("Longitude", "6")]).unwrap();
     let mut payload = vec![0, 0, 0, 0];
     payload.extend(&tiff);
-    let ftyp = bx(b"ftyp", b"heic\0\0\0\0mif1");
+    let ftyp = bx(b"ftyp", b"avif\0\0\0\0mif1");
     let build_meta = |off: u32| {
         let mut infe = vec![2, 0, 0, 0, 0, 1, 0, 0];
         infe.extend(b"Exif");
@@ -348,9 +348,9 @@ fn heic_exif_is_read_and_read_only() {
     let mut d = ftyp;
     d.extend(build_meta(off));
     d.extend(bx(b"mdat", &payload));
-    let p = tmp("a.heic", &d);
+    let p = tmp("a.avif", &d);
     let info = inspect_file(&p.to_string_lossy()).unwrap();
-    assert_eq!(info.properties.detected_format, "HEIC Image");
+    assert_eq!(info.properties.detected_format, "AVIF Image");
     assert_eq!(val(&info, "Title"), "Heif title");
     assert_eq!(val(&info, "Camera model"), "Phone");
     assert!(info.gps.is_some());

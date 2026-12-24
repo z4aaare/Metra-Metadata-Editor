@@ -1,0 +1,26 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Please do not attach files that contain personal data (location, names, serial numbers). Security problems go through SECURITY.md, not here."
+  - type: input
+    id: version
+    attributes: { label: Metra version, placeholder: "1.0.0" }
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes: { label: Phone and Android version, placeholder: "Pixel 8, Android 15" }
+    validations: { required: true }
+  - type: input
+    id: format
+    attributes: { label: File type, placeholder: "HEIC, JPEG, MP3, DOCX…" }
+  - type: textarea
+    id: steps
+    attributes: { label: Steps to reproduce }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: Expected and actual result }
+    validations: { required: true }

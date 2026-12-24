@@ -1,7 +1,9 @@
 pub mod metadata;
 
 use filetime::FileTime;
-use metadata::{audio_meta, batch_zip, exif_write, fs_attrs, image_meta, inspect_file, resolve_save_target, write, FileInspection};
+#[cfg(test)]
+use metadata::exif_write;
+use metadata::{audio_meta, batch_zip, fs_attrs, image_meta, inspect_file, resolve_save_target, write, FileInspection};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
@@ -11,30 +13,6 @@ use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
 /// Largest file the app will copy into its working area.
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
-
-fn write_sample_jpeg(p: &Path) -> Result<(), String> {
-    // Minimal JPEG (SOI + SOF0 9000x12000 + EOI) tanpa metadata bawaan
-    const MIN_JPEG: &[u8] = &[
-        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x2E, 0xE0, 0x23, 0x28,
-        0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9,
-    ];
-    fs::write(p, MIN_JPEG).map_err(|e| e.to_string())?;
-    let e = |k: &str, v: &str| (k.to_string(), v.to_string());
-    exif_write::write_jpeg_exif(
-        p,
-        &[
-            e("Camera maker", "Metra"),
-            e("Camera model", "Sample Camera"),
-            e("Program name", "Metra Sample Generator"),
-            e("Date taken", "2026-01-01T00:00:00"),
-            e("F-stop", "f/2.0"),
-            e("ISO speed", "100"),
-            e("Latitude", "48.858400"),
-            e("Longitude", "2.294500"),
-        ],
-        false,
-    )
-}
 
 #[derive(Serialize)]
 struct Imported {
@@ -262,7 +240,7 @@ fn cmd_save_jpeg_metadata(
     let edits = edits.unwrap_or_default();
     let mut backup = make_backup;
     if !strip_app_metadata && !edits.is_empty() {
-        exif_write::write_jpeg_exif(&target, &edits, backup)?;
+        metadata::exif_write::write_jpeg_exif(&target, &edits, backup)?;
         backup = false;
     }
     if strip_app_metadata || comment.is_some() {
@@ -273,7 +251,7 @@ fn cmd_save_jpeg_metadata(
 
 #[tauri::command]
 fn cmd_field_options() -> std::collections::HashMap<String, Vec<String>> {
-    exif_write::field_options()
+    metadata::exif_write::field_options()
 }
 
 #[tauri::command]
@@ -528,46 +506,17 @@ fn cmd_batch_zip(app: AppHandle, items: Vec<ZipItem>, zip_name: String) -> Resul
     Ok(ensure_in_work_dir(&app, &out.to_string_lossy())?.to_string_lossy().into_owned())
 }
 
-#[tauri::command]
-fn cmd_create_sample_file(kind: String) -> Result<String, String> {
-    let mut p = std::env::temp_dir();
-    match kind.as_str() {
-        "jpg" => {
-            p.push("metra_sample.jpg");
-            write_sample_jpeg(&p)?;
-        }
-        "png" => {
-            p.push("metra_sample.png");
-            let mut png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-            png.extend_from_slice(&13u32.to_be_bytes());
-            png.extend_from_slice(b"IHDR");
-            png.extend_from_slice(&[0, 0, 0, 128, 0, 0, 0, 128, 8, 2, 0, 0, 0]);
-            png.extend_from_slice(&[0x4D, 0x56, 0x7A, 0x2B]);
-            png.extend_from_slice(&0u32.to_be_bytes());
-            png.extend_from_slice(b"IEND");
-            png.extend_from_slice(&[0xAE, 0x42, 0x60, 0x82]);
-            fs::write(&p, png).map_err(|e| e.to_string())?;
-            image_meta::write_png_text_metadata(
-                &p,
-                &[
-                    ("Title".into(), "Sample PNG".into()),
-                    ("Author".into(), "Metra".into()),
-                ],
-                false,
-            )?;
-        }
-        "mp3" => {
-            p.push("metra_sample.mp3");
-            fs::write(&p, [0xFF, 0xFB, 0x90, 0x00, 0x11, 0x22, 0x33, 0x44]).map_err(|e| e.to_string())?;
-            let e = |k: &str, v: &str| (k.to_string(), v.to_string());
-            audio_meta::write_mp3_tags(&p, &[e("Title", "Demo Track"), e("Artist", "Metra"), e("Album", "Test Suite"), e("Year", "2026"), e("Track", "1/10"), e("Genre", "Electronic")], None, false, false)?;
-        }
-        _ => {
-            p.push("metra_sample.bin");
-            fs::write(&p, b"METRA_UNIVERSAL_BINARY_SAMPLE_2026\0\x01\x02\x03").map_err(|e| e.to_string())?;
+fn cleanup_metra_tmp(dir: &Path) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                cleanup_metra_tmp(&path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("metra-tmp") {
+                let _ = fs::remove_file(path);
+            }
         }
     }
-    Ok(p.to_string_lossy().into_owned())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -576,6 +525,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            if let Ok(cache) = app.path().app_cache_dir() {
+                let work = cache.join("work");
+                let pv = work.join("pv");
+                let _ = fs::remove_dir_all(&pv);
+                cleanup_metra_tmp(&work);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             cmd_import_file,
             cmd_export_file,
@@ -590,7 +548,6 @@ pub fn run() {
             cmd_read_preview,
             cmd_read_source,
             cmd_strip_mp3_tags,
-            cmd_create_sample_file,
             cmd_save_metadata,
             cmd_save_raw_tags,
             cmd_strip_gps,
@@ -611,6 +568,31 @@ pub fn run() {
 }
 
 #[cfg(test)]
+pub(crate) fn fixture_jpeg(p: &Path) -> Result<(), String> {
+    // Test fixture: minimal JPEG (SOI + SOF0 9000x12000 + EOI) plus EXIF
+    const MIN_JPEG: &[u8] = &[
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x2E, 0xE0, 0x23, 0x28,
+        0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9,
+    ];
+    fs::write(p, MIN_JPEG).map_err(|e| e.to_string())?;
+    let e = |k: &str, v: &str| (k.to_string(), v.to_string());
+    exif_write::write_jpeg_exif(
+        p,
+        &[
+            e("Camera maker", "Metra"),
+            e("Camera model", "Sample Camera"),
+            e("Program name", "Metra Sample Generator"),
+            e("Date taken", "2026-01-01T00:00:00"),
+            e("F-stop", "f/2.0"),
+            e("ISO speed", "100"),
+            e("Latitude", "48.858400"),
+            e("Longitude", "2.294500"),
+        ],
+        false,
+    )
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -627,14 +609,14 @@ mod tests {
     }
 
     #[test]
-    fn sample_jpeg_has_gps() {
+    fn fixture_jpeg_has_gps() {
         let mut p = std::env::temp_dir();
-        p.push(format!("metra_sample_test_{}.jpg", std::process::id()));
-        write_sample_jpeg(&p).unwrap();
+        p.push(format!("metra_fixture_test_{}.jpg", std::process::id()));
+        fixture_jpeg(&p).unwrap();
         let info = inspect_file(&p.to_string_lossy()).unwrap();
         let _ = fs::remove_file(&p);
         assert_eq!(info.properties.detected_format, "JPEG Image");
-        let gps = info.gps.expect("sample has GPS");
+        let gps = info.gps.expect("fixture has GPS");
         assert!((gps.lat - 48.8584).abs() < 0.01);
         assert!((gps.lon - 2.2945).abs() < 0.01);
     }
@@ -643,7 +625,7 @@ mod tests {
     fn exif_edit_roundtrip_keeps_other_tags() {
         let mut p = std::env::temp_dir();
         p.push(format!("metra_exif_test_{}.jpg", std::process::id()));
-        write_sample_jpeg(&p).unwrap();
+        fixture_jpeg(&p).unwrap();
         let before = inspect_file(&p.to_string_lossy()).unwrap();
         let model = before.fields.iter().find(|f| f.key == "Camera model").unwrap().value.clone();
         let e = |k: &str, v: &str| (k.to_string(), v.to_string());
@@ -681,7 +663,7 @@ mod tests {
     fn jpeg_strip_gps_keeps_everything_else() {
         let mut p = std::env::temp_dir();
         p.push(format!("metra_strip_test_{}.jpg", std::process::id()));
-        write_sample_jpeg(&p).unwrap();
+        fixture_jpeg(&p).unwrap();
         let e = |k: &str, v: &str| (k.to_string(), v.to_string());
         write::save_metadata(&p, &[e("Title", "Keep me"), e("Tags", "x;y"), e("Orientation", "Rotate 90 CW"), e("Rating", "5"), e("Comments", "hello")], false).unwrap();
         let before = inspect_file(&p.to_string_lossy()).unwrap();
@@ -701,7 +683,7 @@ mod tests {
     fn batch_merges_tags_and_skips_empty() {
         let mut p = std::env::temp_dir();
         p.push(format!("metra_batch_test_{}.jpg", std::process::id()));
-        write_sample_jpeg(&p).unwrap();
+        fixture_jpeg(&p).unwrap();
         let e = |k: &str, v: &str| (k.to_string(), v.to_string());
         write::batch_apply_one(&p, &[e("Tags", "a;b"), e("Authors", "Ann")]).unwrap();
         write::batch_apply_one(&p, &[e("Tags", "b; c"), e("Authors", ""), e("Copyright", "(c) me")]).unwrap();

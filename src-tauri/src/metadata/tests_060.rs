@@ -16,7 +16,7 @@ fn keep(g: &[&str]) -> Vec<String> { g.iter().map(|s| s.to_string()).collect() }
 /// Sample JPEG (GPS, camera, date) plus every field a keep group protects and a few that must always go.
 fn rich_jpeg(name: &str) -> PathBuf {
     let p = tmp(name);
-    crate::write_sample_jpeg(&p).unwrap();
+    crate::fixture_jpeg(&p).unwrap();
     write::save_metadata(&p, &[
         e("Camera serial number", "SN-12345"), e("Lens model", "Metra 50mm"), e("Copyright", "(c) Jane"), e("Authors", "Jane Doe"),
         e("Rating", "4"), e("Tags", "trip;sea"), e("Title", "Drop me"), e("Comments", "drop me too"), e("Program name", "Editor X"),

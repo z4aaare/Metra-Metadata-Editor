@@ -1,28 +1,35 @@
 # Metra design notes
 
-## Tokens (`src/styles.css`, `:root`)
-| Tier | Tokens |
-| --- | --- |
-| Palette (light/dark) | `--accent --danger --ink --dim --bg1..3` |
-| Surface | `--glass` (floating, blurred) · `--card` (flat, no blur) · `--field` · `--edge` · `--hi` · `--shadow` |
-| Shape | `--r-card 22` · `--r-field 14` · `--r-pill 999` |
-| Space | `--sp-1..4` = 4 / 8 / 12 / 16 |
-| Backdrop | `--veil` (page) · `--lb` (image viewer) |
-| Motion | `--ease`, disabled by `prefers-reduced-motion` |
+## Precision Matte (1.0.0)
+Flat matte surfaces, 1 px hairlines, one accent. About 60% canvas, 30% surface and elevated, 10% accent. No blur, no gradients, no card inside a card.
 
-Theme: Auto follows the phone; Settings can force Light or Dark (`data-theme` on `<html>`).
+| Token | Dark | Light |
+| --- | --- | --- |
+| `--bg` canvas | `#0B0F19` | `#F5F6F8` |
+| `--surface` | `#121826` | `#FFFFFF` |
+| `--elev` | `#192233` | `#EEF1F5` |
+| `--line` hairline | `rgba(255,255,255,.08)` | `rgba(15,23,42,.08)` |
+| `--ink` | `#F2F5FA` | `#0F172A` |
+| `--dim` muted | `rgba(242,245,250,.58)` | `rgba(15,23,42,.58)` |
+| `--accent` | `#56A8FF` | `#1D72E8` |
+| `--danger` / `--success` | `#F26D6D` / `#3ECF8E` | `#C93A3A` / `#0F8A5F` |
+| `--on-accent` | `#06101F` | `#FFFFFF` |
 
-Rule: blur (`.glass`) only on header, dock and sheets. Everything else is `.card`, which keeps low-end phones smooth.
-Components: `.btn` (primary / small / danger / ghost), `.icon-btn`, `.in` (input/select), `.card`, `.grp` (collapsible group), `.sheet`, `.chip`, `.switch`.
+`--on-accent` is dark in dark mode because white on `#56A8FF` is hard to read. Light `--danger` and `--success` are darkened for the same reason.
+
+- Space: 4 / 8 / 12 / 16. Card padding 12–16. Radius: card 12, field 10, pill 999.
+- Type: sentence case, weights 600 for headings. Technical values (coordinates, sizes, dates, hashes, hex) use the monospace stack with `tabular-nums`.
+- Buttons: tonal by default, solid accent only for the primary action, text only for destructive ones. Targets are at least 44 px.
+- Thumb zone: Save floats above the dock; the dock is a flat bar.
+- Feedback: a drawn check mark on the Saved sheet; disabled by Smooth mode and `prefers-reduced-motion`.
+
+Theme: Auto follows the phone; Settings can force Light or Dark (`data-theme` on `<html>`). Android system bars match `--bg` (`setBars()` in `scripts/patch_android.py`).
 
 ## Brand: AC-3
-A bold "M" inside two focus corners. Themed icon: `branding/android/drawable/ic_launcher_monochrome.xml`. Splash: `#0F172A` with the same mark (`scripts/patch_android.py`).
-
-## Dark mode: blend of palette A and 0.8.0
-`--bg1 #10182b` · `--bg2 #1c2244` · `--bg3 #0c2c38` · `--accent #56a8ff` · `--ink #f0f4fa` · `--glass rgba(33,42,64,.78)`. Android system bars use `#10182b`.
+A bold "M" inside two focus corners. Themed icon: `branding/android/drawable/ic_launcher_monochrome.xml`. Splash: `#0F172A` with the same mark.
 
 ## Navigation
-Dock order is **Details | Info | Batch**; the sliding pill and the slide direction follow it.
+Dock order is **Details | Info | Batch**; the sliding pill and the slide direction follow it. A horizontal swipe on the content moves one tab (64 px minimum, twice as horizontal as vertical); it is ignored on maps, fields, segmented controls, the dock and while a sheet or viewer is open.
 
 ## Location sheet and exit guard
 - Two modes: **Manual** (offline) and **Pin on map** with a Map / Satellite switch, 44 px controls and a maximize button.
@@ -39,8 +46,8 @@ Dock order is **Details | Info | Batch**; the sliding pill and the slide directi
 | Scroll jumped to top on tab switch and after saving | Consistency, user control | Scroll position kept per tab and across saves |
 | Hex editor was never used and cluttered the app | Minimalist design | Replaced by a small copyable header view in Info |
 | Rating and long option lists were hard to read | Recognition over recall | Stars for rating, tappable chips for choices (tap again to clear) |
-| Opened image sat on a near-black backdrop | Aesthetic and minimalist design | Light/dark glass backdrop and a brighter page veil |
-| Map missing | Visibility | OpenStreetMap preview plus "Open in Maps" |
+| Opened image sat on a near-black backdrop | Aesthetic and minimalist design | Plain canvas (1.0.0) |
+| Map missing | Visibility | Tile map preview plus "Open in Maps" |
 
 ## 5-task usability script (no participants needed to start; run with 5 people)
 1. Open a photo from your phone and find its GPS position. **Success:** map seen < 20 s.

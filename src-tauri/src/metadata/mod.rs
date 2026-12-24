@@ -29,6 +29,8 @@ mod tests_050;
 mod tests_060;
 #[cfg(test)]
 mod tests_070;
+#[cfg(test)]
+mod tests_100;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -330,10 +332,14 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
             Err(e) => notes.push(format!("RAW parser note: {e}")),
         }
     } else if fmt == "HEIC Image" || fmt == "AVIF Image" || fmt == "JPEG XL Image" {
-        metadata_format = format!("{fmt} EXIF / XMP (read-only)");
+        metadata_format = format!("{fmt} EXIF / XMP");
+        if fmt != "HEIC Image" { metadata_format.push_str(" (read-only)"); }
         let r = if fmt == "JPEG XL Image" { isobmff::read_jxl(path) } else { isobmff::read_heif(path) };
         match r {
-            Ok((f, g)) => { fields = f; gps = g; notes.push("Read-only: writing this format is not supported yet.".to_string()); }
+            Ok((f, g)) => {
+                fields = f; gps = g;
+                if fmt != "HEIC Image" || !isobmff::heif_support(path).edit { notes.push("Read-only: writing this format is not supported yet.".to_string()); }
+            }
             Err(e) => notes.push(format!("Parser note: {e}")),
         }
     } else if write::is_audio_fmt(fmt) {
@@ -385,8 +391,13 @@ pub fn inspect_file(path_str: &str) -> Result<FileInspection, String> {
     }
     if gps.is_some() { notes.push("GPS coordinates found.".to_string()); }
     registry::annotate(&mut fields);
-    let (writable, can_clear) = (write::can_write(fmt) && !read_only_doc, write::can_clear(fmt) && !read_only_doc);
-    let can_strip_gps = write::can_strip_gps(fmt);
+    let (mut writable, mut can_clear) = (write::can_write(fmt) && !read_only_doc, write::can_clear(fmt) && !read_only_doc);
+    let mut can_strip_gps = write::can_strip_gps(fmt);
+    if fmt == "HEIC Image" {
+        // Depends on the file's box layout, not just its type.
+        let h = isobmff::heif_support(path);
+        (writable, can_clear, can_strip_gps) = (writable && h.edit, can_clear && h.clear, can_strip_gps && h.clear);
+    }
     let media = write::media_kind(fmt).to_string();
 
     Ok(FileInspection {

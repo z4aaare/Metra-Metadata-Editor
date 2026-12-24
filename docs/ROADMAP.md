@@ -9,11 +9,14 @@
 - Edit Location (Manual, Pin on Map / Satellite, fullscreen) with live preview in Details.
 - SHA-256 checksum on releases.
 
-## 1.0.0
-- Remove user-facing sample / demo files.
-- Add `SECURITY.md`.
-- Add issue templates.
-- Stable release, ready for Obtainium / F-Droid.
+## 1.0.0 – done (2026-12-24)
+- Precision Matte interface, List / Tiles views, swipe between tabs, Privacy Check.
+- Carto / Esri maps with the same viewer in Details and Pin on map.
+- Defensive HEIC writing.
+- Sample / demo files removed; `SECURITY.md` and issue templates added.
+- Stable release with `.sha256`, ready for Obtainium.
 
 ## Later, not scheduled
-- Writing HEIC / AVIF / JPEG XL: needs real test files; rewriting `iloc` offsets can corrupt photos.
+- F-Droid submission.
+- Writing AVIF / JPEG XL: needs real test files.
+- HEIC layouts that are refused today (idat-stored EXIF, image sequences, adding EXIF to a file that has none).
