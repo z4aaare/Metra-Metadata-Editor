@@ -333,7 +333,7 @@ function renderGpsState() {
   $("gps-text").textContent = g ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}${g.altitude != null ? ` · ${g.altitude.toFixed(1)} m` : ""}` : "";
   $("gps-unsaved").hidden = !g?.pending;
   $("map-unsaved").hidden = !g?.pending;
-  $("btn-gps-copy").hidden = $("btn-maps").hidden = $("gps").querySelector(".map-wrap").hidden = !g;
+  $("btn-gps-copy").hidden = $("btn-maps").hidden = VIEW.frame.hidden = !g;
   if (!g && VIEW.maxed()) history.back();
   $("btn-gps-edit").hidden = $("gps-ask").hidden = !canGps;
   $("gps-ask").textContent = t(g ? "gps.ask.change" : "gps.ask.add");
@@ -346,7 +346,7 @@ function setStripGps(v) { S.stripGps = v; renderGpsState(); updateDirty(); }
 function renderDetails() {
   const i = S.info, fmt = fmtName();
   $("fmt-label").textContent = i.metadata_format;
-  $("fmt-sub").textContent = i.properties.mime_type;
+  $("fmt-sub").textContent = fmt.startsWith("RAW (") ? `RAW (${fmt.match(/(\w+)\)$/)?.[1] || "camera"})` : fmt;
   $("btn-clear").hidden = !i.can_clear;
   $("btn-sidecar").hidden = !isRawFamily();
   renderGpsState();
@@ -538,6 +538,34 @@ async function scaled(blob) {
   c.getContext("2d").drawImage(b, 0, 0, w, h); b.close();
   return c.toDataURL("image/jpeg", 0.82);
 }
+const ORIENTATIONS = ["Normal", "Mirror horizontal", "Rotate 180", "Mirror vertical", "Mirror horizontal and rotate 270 CW", "Rotate 90 CW", "Mirror horizontal and rotate 90 CW", "Rotate 270 CW"];
+const orientOf = (info) => ORIENTATIONS.indexOf(info?.fields?.find((f) => f.key === "Orientation")?.value) + 1; // 0 = unknown
+/** True when a JPEG has its own EXIF orientation: the WebView already applies that one. */
+function hasExifOrientation(u) {
+  if (u[0] !== 0xff || u[1] !== 0xd8) return false;
+  for (let p = 2; p + 4 <= u.length && u[p] === 0xff && u[p + 1] !== 0xda; p += 2 + ((u[p + 2] << 8) | u[p + 3])) {
+    if (u[p + 1] !== 0xe1 || String.fromCharCode(...u.subarray(p + 4, p + 8)) !== "Exif") continue;
+    const t = p + 10, le = u[t] === 0x49;
+    const n16 = (o) => (le ? u[o] | (u[o + 1] << 8) : (u[o] << 8) | u[o + 1]);
+    const n32 = (o) => (le ? n16(o) + n16(o + 2) * 65536 : n16(o) * 65536 + n16(o + 2));
+    const ifd = t + n32(t + 4);
+    for (let i = 0, n = n16(ifd); i < n; i++) if (n16(ifd + 2 + i * 12) === 0x0112) return true;
+  }
+  return false;
+}
+/** Embedded RAW previews often lack EXIF: apply the RAW file's orientation here, never twice. */
+async function uprightBlob(buf, o) {
+  const blob = new Blob([buf], { type: sniff(buf) });
+  if (!(o > 1) || hasExifOrientation(new Uint8Array(buf))) return blob;
+  const b = await createImageBitmap(blob);
+  if (o >= 5 && b.height > b.width) { b.close(); return blob; } // pixels are stored upright already
+  const k = Math.min(1, 2560 / Math.max(b.width, b.height)), w = Math.round(b.width * k), h = Math.round(b.height * k);
+  const c = document.createElement("canvas"), x = c.getContext("2d");
+  c.width = o >= 5 ? h : w; c.height = o >= 5 ? w : h;
+  x.setTransform(...[[-1, 0, 0, 1, w, 0], [-1, 0, 0, -1, w, h], [1, 0, 0, -1, 0, h], [0, 1, 1, 0, 0, 0], [0, 1, -1, 0, h, 0], [0, -1, -1, 0, h, w], [0, -1, 1, 0, 0, w]][o - 2]);
+  x.drawImage(b, 0, 0, w, h); b.close();
+  return new Promise((res) => c.toBlob((r) => res(r || blob), "image/jpeg", 0.9));
+}
 async function nativePreview(path, maxPx) {
   try {
     if (AB() && typeof AB().decodePreview === "function") {
@@ -593,9 +621,8 @@ async function loadPreview() {
         $("preview-none").hidden = false;
         return;
       } // RAW without a preview: say so
-      type = sniff(buf); // JPEG, or the BMP made from an uncompressed RGB thumbnail
     } else buf = await backend.invoke("cmd_read_bytes", { path: S.path, maxBytes: 25e6 });
-    const blob = new Blob([buf], { type });
+    const blob = rawLike ? await uprightBlob(buf, orientOf(S.info)) : new Blob([buf], { type });
     const thumb = await scaled(blob);
     if (tok !== previewTok) return; // another file was opened meanwhile
     S.full = URL.createObjectURL(blob);
@@ -753,12 +780,12 @@ $("groups").addEventListener("input", (e) => { if (isGpsField(e.target)) checkFi
 $("groups").addEventListener("change", (e) => { if (isGpsField(e.target) && !checkFieldGps()) toast(t("gps.bad"), "err"); });
 
 /* Tile maps (Details preview and pin picker): plain Web Mercator tiles, no library. */
-const CARTO = "https://basemaps.cartocdn.com/rastertiles";
-const carto = (style) => (z, x, y) => `${CARTO}/${style}/${z}/${x}/${y}@2x.png`;
+// Esri tiles need no API key; their path order is z/y/x.
+const esri = (service) => (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/${z}/${y}/${x}`;
 const isDark = () => { const th = document.documentElement.dataset.theme; return th ? th === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
 const LAYERS = {
-  map: { urls: () => [carto(isDark() ? "dark_all" : "voyager")], attr: "© OpenStreetMap contributors, © CARTO" },
-  sat: { urls: () => [(z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, carto("voyager_only_labels")], attr: "© Esri, Maxar, Earthstar Geographics, © CARTO" }, // Esri is z/y/x
+  map: { urls: () => (isDark() ? [esri("Canvas/World_Dark_Gray_Base"), esri("Canvas/World_Dark_Gray_Reference")] : [esri("World_Street_Map")]), attr: "© Esri, HERE, Garmin, © OpenStreetMap contributors" },
+  sat: { urls: () => [esri("World_Imagery"), esri("Reference/World_Boundaries_and_Places")], attr: "© Esri, Maxar, Earthstar Geographics" },
 };
 let layer = localStorage.getItem("metra_map_layer") === "sat" ? "sat" : "map";
 const MAPS = [];
@@ -780,7 +807,9 @@ function tileMap(id, frame, onPlace) {
     (Math.atan(Math.sinh(Math.PI * (1 - (2 * clamp(y, 0, world())) / world()))) * 180) / Math.PI,
     ((((x / world()) * 360) % 360) + 360) % 360 - 180,
   ];
+  const maxZ = () => (layer === "map" && isDark() ? 16 : 18);
   V.draw = () => {
+    if (V.z > maxZ()) { const k = 2 ** (maxZ() - V.z); V.z = maxZ(); V.x *= k; V.y *= k; }
     const w = el.clientWidth, h = el.clientHeight;
     if (!w || !isOnline()) return;
     const left = V.x - w / 2, top = V.y - h / 2, n = 2 ** V.z, tiles = [];
@@ -817,7 +846,7 @@ function tileMap(id, frame, onPlace) {
   };
   /** Zooms around a screen point when given, else around the pin (or the centre). */
   const zoom = (dz, cx, cy) => {
-    const z = clamp(V.z + dz, 1, 18), k = 2 ** (z - V.z);
+    const z = clamp(V.z + dz, 1, maxZ()), k = 2 ** (z - V.z);
     if (cx !== undefined) {
       const r = el.getBoundingClientRect(), ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2;
       V.z = z; V.x = (V.x + ox) * k - ox; V.y = clamp((V.y + oy) * k - oy, 0, world());
@@ -860,7 +889,7 @@ function tileMap(id, frame, onPlace) {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) {
       if (pts.size < 2) return;
-      pinch.k = clamp(pinchNow().d / pinch.d, 2 ** (1 - V.z), 2 ** (18 - V.z));
+      pinch.k = clamp(pinchNow().d / pinch.d, 2 ** (1 - V.z), 2 ** (maxZ() - V.z));
       box.style.transform = `scale(${pinch.k})`;
       return;
     }
@@ -890,9 +919,15 @@ function tileMap(id, frame, onPlace) {
   };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
+  const home = document.createComment("map");
+  V.frame = frame;
   V.maxed = () => frame.classList.contains("max");
   V.max = (on) => {
+    if (frame !== $("sheet-gps") && on !== V.maxed()) {
+      if (on) { frame.before(home); document.body.append(frame); } else home.replaceWith(frame);
+    }
     frame.classList.toggle("max", on);
+    $(`${id}-max`).querySelector("path").setAttribute("d", on ? "M6 6l12 12M18 6L6 18" : "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5");
     $(`${id}-max`).setAttribute("aria-pressed", on);
     $(`${id}-max`).setAttribute("aria-label", t(on ? "gps.min" : "gps.max"));
     if (frame !== $("sheet-gps")) setModalOpen(on);
@@ -1446,7 +1481,9 @@ async function makeThumb(src) {
   if (RAW_EXT.test(ext) || /^tiff?$/i.test(ext)) {
     const imp = await backend.invoke("cmd_peek_import", { source: src });
     const buf = await backend.invoke("cmd_read_preview", { path: imp.path });
-    return buf && buf.byteLength ? smallThumb(new Blob([buf], { type: sniff(buf) })) : "";
+    if (!buf || !buf.byteLength) return "";
+    const info = await backend.invoke("cmd_inspect_file", { path: imp.path });
+    return smallThumb(await uprightBlob(buf, orientOf(info)));
   }
   if (ext && !/^(jpe?g|png|gif|webp)$/i.test(ext)) return "";
   return smallThumb(new Blob([await backend.invoke("cmd_read_source", { source: src, maxBytes: 15e6 })])); // a non-image fails to decode
@@ -1600,8 +1637,10 @@ async function pvImage(info, path, tok, i) {
   else if (kind === "audio" || kind === "video") { try { buf = await backend.invoke("cmd_read_cover", { path }); } catch { buf = null; } }
   if (tok !== PV.tok) return;
   if (!buf || !buf.byteLength) return pvTile(info, i);
-  if (rawLike || kind === "audio" || kind === "video") type = sniff(buf);
-  const url = URL.createObjectURL(new Blob([buf], { type }));
+  if (kind === "audio" || kind === "video") type = sniff(buf);
+  const blob = rawLike ? await uprightBlob(buf, orientOf(info)) : new Blob([buf], { type });
+  if (tok !== PV.tok) return;
+  const url = URL.createObjectURL(blob);
   PV.url = url; // a newer call revokes it through pvRevoke()
   const im = $("lb-img");
   im.src = url;

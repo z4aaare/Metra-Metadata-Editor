@@ -16,8 +16,8 @@ Metra itself uses the network only for:
 | When | Host | What the server can see |
 | --- | --- | --- |
 | You tap **Check for updates** | `api.github.com` (GitHub Releases) | your IP address |
-| A map is on screen (Details preview or Pin on map), **Map** layer | `basemaps.cartocdn.com` (CARTO) | your IP address and the area shown, which for the Details preview is where the file was taken |
-| Same, **Satellite** layer | `server.arcgisonline.com` (Esri) and `basemaps.cartocdn.com` (labels) | the same |
+| A map is on screen (Details preview or Pin on map), **Map** layer | `server.arcgisonline.com` (Esri) | your IP address and the area shown, which for the Details preview is where the file was taken |
+| Same, **Satellite** layer | `server.arcgisonline.com` (Esri) (imagery and labels) | the same |
 
 Note that the Details preview loads by itself for a file that has a location, when you are online. Typing coordinates manually needs no network.
 

@@ -242,6 +242,29 @@ class MetraBridge(private val activity: Activity) {
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private val netPing = Runnable { web?.evaluateJavascript("window.__metraNet&&window.__metraNet()", null) }
 
+    private fun upright(src: Bitmap, path: String, raw: Boolean): Bitmap {
+        return try {
+            val o = android.media.ExifInterface(path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+            // A RAW file's embedded preview may be stored upright already: do not turn it twice.
+            if (o <= 1 || o > 8 || (raw && o >= 5 && src.height > src.width)) return src
+            val m = android.graphics.Matrix()
+            when (o) {
+                2 -> m.setScale(-1f, 1f)
+                3 -> m.setRotate(180f)
+                4 -> m.setScale(1f, -1f)
+                5 -> { m.setRotate(90f); m.postScale(-1f, 1f) }
+                6 -> m.setRotate(90f)
+                7 -> { m.setRotate(270f); m.postScale(-1f, 1f) }
+                8 -> m.setRotate(270f)
+            }
+            val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+            if (out != src) src.recycle()
+            out
+        } catch (_: Throwable) {
+            src
+        }
+    }
+
     /** Decode a preview only from app-owned storage and return it as base64 JPEG. */
     @JavascriptInterface
     fun decodePreview(path: String, maxPx: Int): String? {
@@ -286,6 +309,12 @@ class MetraBridge(private val activity: Activity) {
                 }
                 val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
                 bitmap = BitmapFactory.decodeFile(canonical.absolutePath, opts)
+                // BitmapFactory ignores EXIF orientation; HEIF codecs already rotate from the container.
+                val mime = bounds.outMimeType ?: ""
+                val decoded = bitmap
+                if (decoded != null && !mime.contains("hei")) {
+                    bitmap = upright(decoded, canonical.absolutePath, mime != "image/jpeg" && mime != "image/png" && mime != "image/webp")
+                }
             }
             val out = bitmap ?: return null
             try {

@@ -23,6 +23,14 @@ First stable release. Android only.
 ### Removed
 - Sample files ("or try a sample") and the blurred photo backdrop.
 
+### Fixed after device QA
+- Maps use keyless Esri tiles (street, dark gray and imagery with place labels); CARTO was removed.
+- The maximized map now covers the whole screen, with a clear close button.
+- Embedded RAW previews follow the file's orientation, including the Android decoder fallback.
+- RAW files show a short format label (for example `RAW (DNG)`) instead of the MIME type.
+- Destructive buttons such as Discard have a calm red treatment.
+- Settings spacing and grey bands, and Floating dock clearance, selection pill and header.
+
 ## [0.9.2] - 2026-12-23
 
 ### Added

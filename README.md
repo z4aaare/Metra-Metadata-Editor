@@ -1,59 +1,47 @@
 <div align="center">
 
-<img src="branding/logo.svg" width="96" alt="Metra AC-3 logo" />
+<img src="branding/logo.svg" width="96" alt="Metra logo" />
 
 # Metra
 
-**See and clean up what your files say about you, on your phone.**
+**See and clean up what your files say about you, right on your phone.**
 
-[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-2563EB?style=flat-square&labelColor=0F172A)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
-[![Android 7.0+ (API 24+, arm64)](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B%2C%20arm64)-16A34A?style=flat-square&labelColor=0F172A)](https://github.com/z4aaare/Metra-Metadata-Editor)
-[![License MIT](https://img.shields.io/badge/License-MIT-64748B?style=flat-square&labelColor=0F172A)](LICENSE)
-[![Offline-first: No ads | No tracking](https://img.shields.io/badge/Offline--first-No%20ads%20%7C%20No%20tracking-0F766E?style=flat-square&labelColor=0F172A)](#privacy-and-security)
-[![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-2563EB?style=flat-square&labelColor=0F172A)](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest)
+<img alt="Version 1.0.0" src="https://img.shields.io/badge/Version-1.0.0-2563EB?style=flat-square&labelColor=0F172A" />
+<img alt="Android 7.0+ arm64" src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B%2C%20arm64)-16A34A?style=flat-square&labelColor=0F172A" />
+<img alt="MIT license" src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square&labelColor=0F172A" />
+<img alt="Offline-first" src="https://img.shields.io/badge/Offline--first-0F766E?style=flat-square&labelColor=0F172A" />
+<img alt="Download latest APK" src="https://img.shields.io/badge/Download-Latest%20APK-2563EB?style=flat-square&labelColor=0F172A" />
 
-<sub>Open source (MIT) · no ads, no analytics, no account</sub>
-
-[**Download APK**](https://github.com/z4aaare/Metra-Metadata-Editor/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Roadmap**](docs/ROADMAP.md) · [**Security**](SECURITY.md)
+[**Download APK**](../../releases/latest) · [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md) · [Security](SECURITY.md)
 
 </div>
 
-<table>
-<tr>
-<td><strong>Privacy Check</strong><br>See at a glance whether a file carries GPS, camera or serial details, or an author name.</td>
-<td><strong>HEIC Write (defensive)</strong><br>HEIC writing is done defensively, with unsupported layouts refused without modifying the file.</td>
-</tr>
-<tr>
-<td><strong>Maps (CARTO &amp; Esri)</strong><br>Carto street map or Esri satellite with labels.</td>
-<td><strong>Native Android 9+ Preview &amp; Precision Matte UI</strong><br>Native Android 9+ HEIC/HEIF preview and the Precision Matte interface in light and dark.</td>
-</tr>
-</table>
+> [!NOTE]
+> Open source, no ads, no analytics, no account. Your files are processed on the device.
+
+| | |
+| --- | --- |
+| 🛡️ **Privacy Check**<br />See at a glance whether a file carries GPS, camera or serial details, or an author name. | 🖼️ **HEIC Write**<br />Edit or strip EXIF for supported layouts. Anything unusual is refused and left untouched. |
+| 🗺️ **Maps**<br />Keyless Esri street, dark and satellite maps with labels, full screen and pin picking. | ✨ **Precision Matte &amp; Native Preview**<br />Calm light and dark UI, with Android decoding for HEIC and a Camera RAW fallback. |
+
+Also: Safe to Share, batch edit with presets and ZIP output, copy / paste metadata, Open with / Share to Metra, English and Indonesian.
 
 ## Screenshots
 
 <table align="center">
-<tr>
-<td align="center" width="33%"><img src="docs/screens/home-light.png?v=1.0.0" width="220" alt="Home with recent files as tiles" /><br><sub><b>Home · recent files</b></sub></td>
-<td align="center" width="33%"><img src="docs/screens/photo-light.png?v=1.0.0" width="220" alt="Photo with privacy check and map" /><br><sub><b>Photo · privacy check and map</b></sub></td>
-<td align="center" width="33%"><img src="docs/screens/mp3-light.png?v=1.0.0" width="220" alt="MP3 editor, light" /><br><sub><b>MP3 editor · light</b></sub></td>
-</tr>
-<tr>
-<td align="center" width="33%"><img src="docs/screens/mp3-dark.png?v=1.0.0" width="220" alt="MP3 editor, dark" /><br><sub><b>MP3 editor · dark</b></sub></td>
-<td align="center" width="33%"><img src="docs/screens/batch-dark.png?v=1.0.0" width="220" alt="Batch tiles, dark" /><br><sub><b>Batch tiles · dark</b></sub></td>
-<td align="center" width="33%"><img src="docs/screens/gps-sheet-dark.png?v=1.0.0" width="220" alt="Pin a location on the map" /><br><sub><b>Pin a location on the map</b></sub></td>
-</tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screens/home-light.png?v=1.0.0" width="220" alt="Recent tiles" /><br /><sub><b>Recent tiles</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screens/photo-light.png?v=1.0.0" width="220" alt="Privacy Check &amp; map" /><br /><sub><b>Privacy Check &amp; map</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screens/mp3-light.png?v=1.0.0" width="220" alt="Audio tags" /><br /><sub><b>Audio tags</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screens/mp3-dark.png?v=1.0.0" width="220" alt="Dark mode" /><br /><sub><b>Dark mode</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screens/batch-dark.png?v=1.0.0" width="220" alt="Batch edit" /><br /><sub><b>Batch edit</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screens/gps-sheet-dark.png?v=1.0.0" width="220" alt="Full-screen pin" /><br /><sub><b>Full-screen pin</b></sub></td>
+  </tr>
 </table>
 
-<sub>Screenshots use made-up sample data and stand-in map tiles, rendered from the 1.0.0 interface.</sub>
-
-## New in 1.0.0
-- **Precision Matte** interface in light and dark.
-- **Privacy Check**: see at a glance whether a file carries GPS, camera or serial details, or an author name.
-- **HEIC writing**, done defensively (see the limits below).
-- **Maps**: Carto street map (dark in dark mode) or Esri satellite with labels, full screen, pinch zoom, copy coordinates.
-- **Tiles** view for Recent and Batch, and **swipe** between Details, Info and Batch.
-
-Also: Safe to Share, Batch edit with presets and ZIP output, copy / paste metadata, Open with / Share to Metra, English and Indonesian.
+<p align="center"><sub>Made-up sample data and stand-in map tiles, rendered from the 1.0.0 interface in a browser.</sub></p>
 
 ## Supported formats
 
@@ -70,30 +58,24 @@ Also: Safe to Share, Batch edit with presets and ZIP output, copy / paste metada
 | DOCX, XLSX, PPTX, ODT, ODS, ODP, PDF | Read, edit and remove document properties. Encrypted or signed files are read-only. |
 | Any file | File info, SHA-256, header bytes (hex), timestamps, read-only flag. |
 
-<details>
-<summary><strong>HEIC limits</strong></summary>
-
-- The file needs an existing EXIF item. Metra does not add one.
-- A change that fits is written in place. A larger one is appended only when the image data (`mdat`) is the last box.
-- Image sequences, embedded video, split or `idat`-stored metadata and other unusual layouts are refused with a message. The file is not modified.
-- Keep a copy (the default) and check the result in your gallery, since HEIC writers differ between phones.
-
-</details>
-
 ## Privacy and security
-Files are processed on your device and never uploaded. Metra uses the network only for **Check for updates** (GitHub Releases) and for **map tiles** (CARTO, Esri) while a map is shown, including the preview for a file that has a location. Those servers see your IP address and the area shown. **Open in Maps** hands the coordinates to another app when you tap it. Details: [SECURITY.md](SECURITY.md).
+
+Files are processed on your device and never uploaded. Metra uses the network only for **Check for updates** (GitHub Releases) and for **map tiles** (Esri) while a map is shown, including the preview for a file that has a location. Those servers see your IP address and the area shown. **Open in Maps** hands the coordinates to another app when you tap it. Details: [SECURITY.md](SECURITY.md).
 
 Edits happen on a working copy, **Save a copy** is the default, and unknown metadata is kept unless you ask to remove it.
 
 ## Install, update and verify
+
 1. Download `Metra-vX.Y.Z.apk` and its `.sha256` file from **Releases**.
 2. Verify, in the same folder: `sha256sum -c Metra-v1.0.0.apk.sha256`
 3. Install the APK. Updates install over the old version when signed with the same key.
 
 **Obtainium:** add this repository's URL; it follows GitHub Releases.
 
+## Technical details
+
 <details>
-<summary><strong>Build</strong></summary>
+<summary><b>Build</b></summary>
 
 You need Node, Rust (see `rust-version` in `src-tauri/Cargo.toml`), the Android SDK and NDK.
 
@@ -120,7 +102,17 @@ docs/        roadmap, release guide, screenshots
 </details>
 
 <details>
-<summary><strong>Known limits</strong></summary>
+<summary><b>HEIC limits</b></summary>
+
+- The file needs an existing EXIF item. Metra does not add one.
+- A change that fits is written in place. A larger one is appended only when the image data (`mdat`) is the last box.
+- Image sequences, embedded video, split or `idat`-stored metadata and other unusual layouts are refused with a message. The file is not modified.
+- Keep a copy (the default) and check the result in your gallery, since HEIC writers differ between phones.
+
+</details>
+
+<details>
+<summary><b>Known limits</b></summary>
 
 - Recent keeps access only when the file provider allows it.
 - For full GPS/EXIF, pick photos from **Files → Internal storage**.
@@ -130,11 +122,13 @@ docs/        roadmap, release guide, screenshots
 </details>
 
 ## The honest part
+
 A personal side project, built with AI help and tested with unit tests, but not professionally audited. No warranty: keep backups of anything precious.
 
 More: [CHANGELOG](CHANGELOG.md) · [ROADMAP](docs/ROADMAP.md) · [DESIGN](DESIGN.md). Issues and pull requests are welcome.
 
 ## Credits
+
 Created by [@z4aaare](https://github.com/z4aaare), with help from Claude, Gemini and GitHub Copilot. Built with [Tauri](https://tauri.app) and [`lofty`](https://crates.io/crates/lofty). [MIT](LICENSE) © 2026 Metra contributors.
 
 ## 🇮🇩 Singkatnya

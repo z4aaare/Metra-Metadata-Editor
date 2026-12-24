@@ -1,7 +1,7 @@
 /* Precision Matte: flat matte surfaces, 1px hairlines, one accent (about 10% of any screen), 4/8pt grid. */
 :root{
   --bg:#f5f6f8; --surface:#fff; --elev:#eef1f5; --line:rgba(15,23,42,.08);
-  --ink:#0f172a; --dim:rgba(15,23,42,.58); --accent:#1d72e8; --on-accent:#fff; --danger:#c93a3a; --success:#0f8a5f;
+  --ink:#0f172a; --dim:rgba(15,23,42,.58); --accent:#1d72e8; --on-accent:#fff; --danger:#c93a3a; --danger-soft:rgba(201,58,58,.08); --danger-line:rgba(201,58,58,.32); --success:#0f8a5f;
   --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.3,1.12,.5,1); --acc:.28s;
   --r-card:12px; --r-field:10px; --r-pill:999px; --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -11,10 +11,10 @@
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){
   --bg:#0b0f19; --surface:#121826; --elev:#192233; --line:rgba(255,255,255,.08);
-  --ink:#f2f5fa; --dim:rgba(242,245,250,.58); --accent:#56a8ff; --on-accent:#06101f; --danger:#f26d6d; --success:#3ecf8e; color-scheme:dark}}
+  --ink:#f2f5fa; --dim:rgba(242,245,250,.58); --accent:#56a8ff; --on-accent:#06101f; --danger:#f26d6d; --danger-soft:rgba(242,109,109,.12); --danger-line:rgba(242,109,109,.36); --success:#3ecf8e; color-scheme:dark}}
 :root[data-theme=dark]{
   --bg:#0b0f19; --surface:#121826; --elev:#192233; --line:rgba(255,255,255,.08);
-  --ink:#f2f5fa; --dim:rgba(242,245,250,.58); --accent:#56a8ff; --on-accent:#06101f; --danger:#f26d6d; --success:#3ecf8e; color-scheme:dark}
+  --ink:#f2f5fa; --dim:rgba(242,245,250,.58); --accent:#56a8ff; --on-accent:#06101f; --danger:#f26d6d; --danger-soft:rgba(242,109,109,.12); --danger-line:rgba(242,109,109,.36); --success:#3ecf8e; color-scheme:dark}
 
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,[contenteditable="true"],.hex-view{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
@@ -56,7 +56,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 .btn{min-height:44px;padding:0 16px;border-radius:var(--r-field);font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;background:var(--elev);transition:transform .12s var(--ease),opacity .15s}
 .btn.small{padding:0 12px;font-size:13px}
 .btn.primary{background:var(--accent);color:var(--on-accent)}
-.btn.danger{background:transparent;color:var(--danger)}
+.btn.danger{background:var(--danger-soft);color:var(--danger);box-shadow:inset 0 0 0 1px var(--danger-line)}
 .btn.primary.danger{background:var(--danger);color:var(--on-accent)}
 .btn.ghost{background:transparent;align-self:flex-start}
 .btn.block{width:100%}
@@ -118,9 +118,10 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 .map-max{position:absolute;left:8px;bottom:8px;display:grid;place-items:center}
 .map-max svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .tilemap small{position:absolute;right:0;bottom:0;padding:1px 6px;font-size:9px;background:rgba(255,255,255,.85);color:#111;max-width:calc(100% - 64px);text-align:right}
-.map-wrap.max{position:fixed;inset:0;z-index:60;background:var(--bg);padding:calc(env(safe-area-inset-top) + 8px) 8px calc(env(safe-area-inset-bottom) + 8px)}
+.map-wrap.max{position:fixed;inset:0;z-index:60;background:var(--bg);padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 8px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 8px)}
 .map-wrap.max #map,.map-wrap.max .map-off{height:100%}
 .map-wrap.max .map-badge:not([hidden]){display:block}
+.map-wrap.max .map-max,.sheet.max .map-max{width:52px;height:52px;left:12px;bottom:12px;border-radius:var(--r-pill);box-shadow:0 4px 16px rgba(0,0,0,.25)}
 .sheet.max{top:0;max-width:none;height:100%;max-height:none;border-radius:0;overflow:hidden;padding-top:calc(env(safe-area-inset-top) + 8px)}
 .sheet.max>.grab,.sheet.max>h2,.sheet.max>#gps-seg{display:none}
 .sheet.max>#gps-pin:not([hidden]){flex:1;display:flex;flex-direction:column;min-height:0}
@@ -184,6 +185,15 @@ select.in option{background-color:var(--surface);color:var(--ink)}
 @keyframes pop{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
 .dock{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:0;width:100%;padding:6px max(12px,calc((100% - 420px)/2)) calc(env(safe-area-inset-bottom) + 6px);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;border-width:1px 0 0;touch-action:none;overflow:hidden}
 html[data-dock="floating"] .dock{left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;transform:none;margin:0 auto;max-width:520px;border:1px solid var(--line);border-radius:999px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.16)}
+html[data-dock="floating"] .dock button,html[data-dock="floating"] .dock>.thumb{border-radius:999px}
+html[data-dock="floating"]{--top:calc(env(safe-area-inset-top) + 64px);scroll-padding-bottom:184px}
+html[data-dock="floating"] .top{top:calc(env(safe-area-inset-top) + 6px);left:12px;right:12px;max-width:520px;margin:0 auto;height:56px;padding:0 6px 0 12px;border-width:1px;border-radius:18px;background:var(--surface)}
+html[data-dock="floating"][data-glass="on"] .top{background:color-mix(in srgb,var(--surface) 78%,transparent)}
+/* hides content scrolling through the gap above the floating header */
+html[data-dock="floating"] body::after{content:"";position:fixed;z-index:19;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 6px);background:var(--bg)}
+html[data-dock="floating"] #view{padding-bottom:calc(env(safe-area-inset-bottom) + 176px)}
+html[data-dock="floating"] .fab{bottom:calc(env(safe-area-inset-bottom) + 88px)}
+html[data-dock="floating"] #sheet-settings{padding-bottom:calc(env(safe-area-inset-bottom) + 40px)}
 body.lb-open .dock{opacity:0;pointer-events:none;transition:opacity .22s ease}
 .dock button{position:relative;z-index:1;min-height:52px;border-radius:var(--r-field);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:var(--dim)}
 .dock button.on{color:var(--accent)}
@@ -313,6 +323,12 @@ html.modal-open,body.modal-open{overflow:hidden;touch-action:none}
 #q:focus{border-color:var(--accent)}
 .qhide{display:none!important}
 .set-group{display:flex;flex-direction:column;gap:var(--sp-2);border-width:1px 0 0;border-radius:0;padding:12px 0 4px;background:transparent}
+/* sections sit flat on the sheet: no second (glass) surface that would show as grey bands */
+html .sheet .set-group{background:transparent;backdrop-filter:none}
+.set-group>.set-label{margin-top:var(--sp-1)}
+.set-group .switch{position:relative}
+#bg-image-row:has(input:disabled){opacity:.45;cursor:default}
+#bg-image-note{margin:-6px 0 0 56px}
 #folder-set{display:flex;flex-direction:column;gap:var(--sp-2)}
 .set-group .switch{margin-top:0}
 #raw-card summary,#hex-card summary{font-weight:600;font-size:14px;cursor:pointer;min-height:32px}
@@ -382,3 +398,6 @@ details[open]:not(.closing):is(#raw-card,#hex-card,.newp)>summary::after{transfo
 [data-fx=lite] .done-mark,[data-fx=lite] .done-mark path{animation:none!important}
 [data-fx=lite] .fab{box-shadow:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01s!important;transition-delay:0s!important}}
+/* settings and dialogs stay readable over the scrim: only a hint of glass */
+html[data-glass="on"] .sheet{background:color-mix(in srgb,var(--surface) 94%,transparent)}
+.switch i{font-style:normal}
