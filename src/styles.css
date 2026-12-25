@@ -188,11 +188,11 @@ select.in option{background-color:var(--surface);color:var(--ink)}
 .dock{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:0;width:100%;padding:6px max(12px,calc((100% - 420px)/2)) calc(env(safe-area-inset-bottom) + 6px);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;border-width:1px 0 0;touch-action:none;overflow:hidden}
 html[data-dock="floating"] .dock{left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;transform:none;margin:0 auto;max-width:520px;border:1px solid var(--line);border-radius:999px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.16)}
 html[data-dock="floating"] .dock button,html[data-dock="floating"] .dock>.thumb{border-radius:999px}
-html[data-dock="floating"]{--top:calc(env(safe-area-inset-top) + 74px);scroll-padding-bottom:184px}
-html[data-dock="floating"] .top{top:calc(env(safe-area-inset-top) + 6px);left:12px;right:12px;max-width:520px;margin:0 auto;height:56px;padding:0 6px 0 12px;border-width:1px;border-radius:18px;background:var(--surface)}
+html[data-dock="floating"]{--top:calc(env(safe-area-inset-top) + 78px);scroll-padding-bottom:184px}
+html[data-dock="floating"] .top{top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;max-width:520px;margin:0 auto;height:56px;padding:0 6px 0 12px;border-width:1px;border-radius:18px;background:var(--surface)}
 html[data-dock="floating"][data-glass="on"] .top{background:color-mix(in srgb,var(--surface) var(--glass-a),transparent);border-color:var(--glass-line)}
-/* hides content scrolling through the gap above the floating header */
-html[data-dock="floating"] body::after{content:"";position:fixed;z-index:19;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 6px);background:var(--bg)}
+/* subtle top fade instead of a hard opaque strip that clips the floating header */
+html[data-dock="floating"] body::after{content:"";position:fixed;z-index:19;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 12px);background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 75%,transparent),transparent);pointer-events:none}
 html[data-dock="floating"] #view{padding-bottom:calc(env(safe-area-inset-bottom) + 176px)}
 html[data-dock="floating"] .fab{bottom:calc(env(safe-area-inset-bottom) + 88px)}
 html[data-dock="floating"] #sheet-settings{padding-bottom:calc(env(safe-area-inset-bottom) + 40px)}
