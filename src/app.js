@@ -268,20 +268,21 @@ function render() {
   renderRecent();
   showTab();
 }
-function setTab(tab) {
+function setTab(tab, animate = true) {
   S.scroll[S.tab] = window.scrollY;
+  const step = TABS.indexOf(tab) - TABS.indexOf(S.tab);
   S.tab = tab;
   if (tab !== "details" && !history.state?.tab && !overlay) history.pushState({ tab: 1 }, "");
   else if (tab === "details" && history.state?.tab) history.back();
   showTab();
   window.scrollTo(0, S.scroll[tab] || 0);
+  if (step && animate && !calm()) tabEl(tab).animate([{ opacity: 0, transform: `translateX(${step > 0 ? 10 : -10}px)` }, { opacity: 1, transform: "none" }], { duration: 240, easing: EASE });
 }
 function showTab() {
   const tab = S.tab;
   $$("#dock button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   ["details", "info"].forEach((n) => ($(`p-${n}`).hidden = !S.info || n !== tab));
   $("p-batch").hidden = tab !== "batch";
-  moveDockPill(["details", "info", "batch"].indexOf(tab));
   if (tab === "batch") renderBatchPresets();
   $("empty").hidden = Boolean(S.info) || tab === "batch";
   updateDirty();
@@ -2116,15 +2117,6 @@ document.addEventListener("contextmenu", (e) => {
 
 /* ---------- 0.8.0 motion: dock pill, accordions, sheet swipe ---------- */
 const calm = () => document.documentElement.dataset.fx === "lite" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-let dockAt = 0;
-function moveDockPill(i) {
-  const d = $("dock");
-  if (i !== dockAt) {
-    $("view").style.setProperty("--dx", i > dockAt ? "10px" : "-10px");
-  }
-  dockAt = i;
-}
-
 /* every <details> body lives in .acc from the start, so the first tap never re-parents anything */
 $$("details").forEach((d) => {
   const acc = document.createElement("div"), inner = document.createElement("div");
@@ -2437,22 +2429,83 @@ $("privacy").addEventListener("click", (e) => {
 /* ---------- swipe between Details, Info and Batch ---------- */
 const TABS = ["details", "info", "batch"];
 const NO_SWIPE = "input, textarea, select, .seg, .pcats, .map-wrap, .hex-view, .top, .dock, .fab, .sheet, .lightbox, .scrim";
-let swipe = null;
+const EASE = "cubic-bezier(.22,1,.36,1)";
+const tabEl = (tab) => $(tab === "batch" ? "p-batch" : S.info ? `p-${tab}` : "empty");
+let swipe = null, settle = null;
+
+/* Panels follow the finger. The neighbor is laid over #view at its own saved scroll, so nothing jumps on release. */
+function swipeStart() {
+  const cur = tabEl(S.tab), at = TABS.indexOf(S.tab);
+  swipe.cur = cur; swipe.at = at; swipe.w = innerWidth; swipe.locked = true;
+  swipe.sides = [-1, 1].map((dir) => {
+    const tab = TABS[at + dir];
+    if (!tab) return null;
+    const el = tabEl(tab);
+    if (el === cur) return { tab, dir, el: null };
+    if (tab === "batch") renderBatchPresets();
+    const top = cur.offsetTop + window.scrollY - (S.scroll[tab] || 0);
+    Object.assign(el.style, { position: "absolute", top: `${top}px`, left: `${cur.offsetLeft}px`, width: `${cur.offsetWidth}px`, transform: `translateX(${dir * swipe.w}px)` });
+    el.hidden = false;
+    return { tab, dir, el };
+  });
+}
+/* x: finger offset in px; ms: 0 while dragging, else the snap duration */
+function swipePaint(s, x, ms) {
+  const tr = ms ? `transform ${ms}ms ${EASE}` : "none";
+  const move = (el, v) => { el.style.transition = tr; el.style.transform = `translateX(${v}px)`; };
+  move(s.cur, x);
+  s.sides.forEach((n) => n?.el && move(n.el, n.dir * s.w + x));
+  const pill = document.querySelector("#dock > .thumb"), btn = $$("#dock > button");
+  const from = btn[s.at], to = btn[s.at + (x < 0 ? 1 : -1)];
+  if (!pill || !from) return;
+  const p = to ? Math.min(1, Math.abs(x) / s.w) : 0;
+  pill.style.transition = tr;
+  pill.style.transform = `translate(${from.offsetLeft + (to ? (to.offsetLeft - from.offsetLeft) * p : 0)}px,${from.offsetTop}px) scale(var(--lift,1))`;
+}
+function swipeRelease(commit) {
+  const s = swipe;
+  swipe = null;
+  if (!s?.locked) return;
+  const side = commit ? s.sides[s.x < 0 ? 1 : 0] : null;
+  const ms = calm() ? 0 : 280;
+  swipePaint(s, side ? -side.dir * s.w : 0, ms);
+  const done = () => {
+    clearTimeout(timer); settle = null;
+    [s.cur, ...s.sides.map((n) => n?.el)].forEach((el) => {
+      if (!el) return;
+      el.removeAttribute("style");
+      if (el !== s.cur) el.hidden = true;
+    });
+    document.querySelector("#dock > .thumb").style.transition = "";
+    if (side) setTab(side.tab, false);
+  };
+  const timer = setTimeout(done, ms);
+  settle = done;
+}
 document.addEventListener("touchstart", (e) => {
+  settle?.();
+  if (swipe?.locked) return swipeRelease(false); // a second finger
   const p = e.touches[0];
-  swipe = e.touches.length === 1 && !overlay && !VIEW.maxed() && !e.target.closest(NO_SWIPE) ? { x: p.clientX, y: p.clientY, t: e.timeStamp } : null;
+  swipe = e.touches.length === 1 && !overlay && !VIEW.maxed() && !e.target.closest(NO_SWIPE) ? { x0: p.clientX, y0: p.clientY, x: 0, last: p.clientX, t: e.timeStamp, v: 0 } : null;
 }, { passive: true });
 document.addEventListener("touchmove", (e) => {
   if (!swipe) return;
-  const p = e.touches[0], dx = Math.abs(p.clientX - swipe.x), dy = Math.abs(p.clientY - swipe.y);
-  if (e.touches.length > 1 || (dy > 24 && dy > dx)) swipe = null; // a second finger, or a vertical scroll
-}, { passive: true });
+  const p = e.touches[0], dx = p.clientX - swipe.x0, dy = p.clientY - swipe.y0;
+  if (!swipe.locked) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    if (!e.cancelable || Math.abs(dx) < 1.5 * Math.abs(dy)) return void (swipe = null); // vertical scroll
+    swipeStart();
+  }
+  if (e.cancelable) e.preventDefault();
+  swipe.v = (p.clientX - swipe.last) / Math.max(1, e.timeStamp - swipe.t);
+  swipe.last = p.clientX; swipe.t = e.timeStamp;
+  swipe.x = swipe.sides[dx < 0 ? 1 : 0] ? dx : dx * 0.22; // rubber band at the first and last tab
+  swipePaint(swipe, swipe.x, 0);
+}, { passive: false });
 document.addEventListener("touchend", (e) => {
-  if (!swipe || overlay) return;
-  const p = e.changedTouches[0], dx = p.clientX - swipe.x, dy = p.clientY - swipe.y, quick = e.timeStamp - swipe.t < 700;
-  swipe = null;
-  if (!quick || Math.abs(dx) < 64 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-  const next = TABS[TABS.indexOf(S.tab) + (dx < 0 ? 1 : -1)];
-  if (next) setTab(next);
+  if (!swipe) return;
+  const { x, v, t: last, w } = swipe;
+  const flick = Math.abs(v) > 0.4 && Math.sign(v) === Math.sign(x) && Math.abs(x) > 24 && e.timeStamp - last < 100;
+  swipeRelease(!overlay && (Math.abs(x) > w * 0.3 || flick));
 }, { passive: true });
-document.addEventListener("touchcancel", () => { swipe = null; }, { passive: true });
+document.addEventListener("touchcancel", () => swipeRelease(false), { passive: true });
