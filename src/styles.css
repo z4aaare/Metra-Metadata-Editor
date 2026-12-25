@@ -26,7 +26,8 @@ html{scrollbar-width:none;scroll-padding:calc(var(--top) + 12px) 0 160px}
 html::-webkit-scrollbar{display:none}
 body{font:15px/1.45 var(--sans);color:var(--ink);background:var(--bg);overflow-x:clip}
 html[data-bg-image="on"] body::before{content:"";position:fixed;z-index:-1;inset:0;background-image:linear-gradient(color-mix(in srgb,var(--bg) 18%,transparent),color-mix(in srgb,var(--bg) 18%,transparent)),var(--metra-photo-bg);background-size:cover;background-position:center;opacity:var(--photo-op);pointer-events:none}
-html[data-glass="on"] .top,html[data-glass="on"] .card,html[data-glass="on"] .dock,html[data-glass="on"] .sheet{background:color-mix(in srgb,var(--surface) var(--glass-a),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.25);backdrop-filter:blur(18px) saturate(1.25);border-color:var(--glass-line)}
+html[data-glass="on"] .top,html[data-glass="on"] .card,html[data-glass="on"] .dock,html[data-glass="on"] .sheet{background:color-mix(in srgb,var(--surface) var(--glass-a),transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-color:var(--glass-line)}
+html.swiping[data-glass="on"] .card{backdrop-filter:none;-webkit-backdrop-filter:none}
 /* backdrop-filter would trap the maximized map inside its card */
 html[data-glass="on"] .card:has(.map-wrap.max){backdrop-filter:none;-webkit-backdrop-filter:none}
 h1{font-size:15px;font-weight:600;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

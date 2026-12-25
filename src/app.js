@@ -2434,17 +2434,29 @@ const tabEl = (tab) => $(tab === "batch" ? "p-batch" : S.info ? `p-${tab}` : "em
 let swipe = null, settle = null;
 
 /* Panels follow the finger. The neighbor is laid over #view at its own saved scroll, so nothing jumps on release. */
+let swipeRaf = 0;
 function swipeStart() {
   const cur = tabEl(S.tab), at = TABS.indexOf(S.tab);
+  const curLeft = cur.offsetLeft, curWidth = cur.offsetWidth, curTop = cur.offsetTop;
+  const pill = document.querySelector("#dock > .thumb"), btn = $$("#dock > button");
+  const fromBtn = btn[at];
   swipe.cur = cur; swipe.at = at; swipe.w = innerWidth; swipe.locked = true;
+  swipe.pill = pill;
+  swipe.fromX = fromBtn ? fromBtn.offsetLeft : 0;
+  swipe.fromY = fromBtn ? fromBtn.offsetTop : 0;
+  swipe.toLeftX = btn[at - 1] ? btn[at - 1].offsetLeft : null;
+  swipe.toRightX = btn[at + 1] ? btn[at + 1].offsetLeft : null;
+  cur.style.willChange = "transform";
+  if (pill) pill.style.willChange = "transform";
+  document.documentElement.classList.add("swiping");
   swipe.sides = [-1, 1].map((dir) => {
     const tab = TABS[at + dir];
     if (!tab) return null;
     const el = tabEl(tab);
     if (el === cur) return { tab, dir, el: null };
     if (tab === "batch") renderBatchPresets();
-    const top = cur.offsetTop + window.scrollY - (S.scroll[tab] || 0);
-    Object.assign(el.style, { position: "absolute", top: `${top}px`, left: `${cur.offsetLeft}px`, width: `${cur.offsetWidth}px`, transform: `translateX(${dir * swipe.w}px)` });
+    const top = curTop + window.scrollY - (S.scroll[tab] || 0);
+    Object.assign(el.style, { position: "absolute", top: `${top}px`, left: `${curLeft}px`, width: `${curWidth}px`, willChange: "transform", transform: `translate3d(${dir * swipe.w}px,0,0)` });
     el.hidden = false;
     return { tab, dir, el };
   });
@@ -2452,17 +2464,17 @@ function swipeStart() {
 /* x: finger offset in px; ms: 0 while dragging, else the snap duration */
 function swipePaint(s, x, ms) {
   const tr = ms ? `transform ${ms}ms ${EASE}` : "none";
-  const move = (el, v) => { el.style.transition = tr; el.style.transform = `translateX(${v}px)`; };
+  const move = (el, v) => { el.style.transition = tr; el.style.transform = `translate3d(${v}px,0,0)`; };
   move(s.cur, x);
   s.sides.forEach((n) => n?.el && move(n.el, n.dir * s.w + x));
-  const pill = document.querySelector("#dock > .thumb"), btn = $$("#dock > button");
-  const from = btn[s.at], to = btn[s.at + (x < 0 ? 1 : -1)];
-  if (!pill || !from) return;
-  const p = to ? Math.min(1, Math.abs(x) / s.w) : 0;
-  pill.style.transition = tr;
-  pill.style.transform = `translate(${from.offsetLeft + (to ? (to.offsetLeft - from.offsetLeft) * p : 0)}px,${from.offsetTop}px) scale(var(--lift,1))`;
+  if (!s.pill) return;
+  const toX = x < 0 ? s.toRightX : s.toLeftX;
+  const p = toX !== null ? Math.min(1, Math.abs(x) / s.w) : 0;
+  s.pill.style.transition = tr;
+  s.pill.style.transform = `translate3d(${s.fromX + (toX !== null ? (toX - s.fromX) * p : 0)}px,${s.fromY}px,0) scale(var(--lift,1))`;
 }
 function swipeRelease(commit) {
+  if (swipeRaf) { cancelAnimationFrame(swipeRaf); swipeRaf = 0; }
   const s = swipe;
   swipe = null;
   if (!s?.locked) return;
@@ -2471,12 +2483,13 @@ function swipeRelease(commit) {
   swipePaint(s, side ? -side.dir * s.w : 0, ms);
   const done = () => {
     clearTimeout(timer); settle = null;
+    document.documentElement.classList.remove("swiping");
     [s.cur, ...s.sides.map((n) => n?.el)].forEach((el) => {
       if (!el) return;
       el.removeAttribute("style");
       if (el !== s.cur) el.hidden = true;
     });
-    document.querySelector("#dock > .thumb").style.transition = "";
+    if (s.pill) { s.pill.style.transition = ""; s.pill.style.willChange = ""; }
     if (side) setTab(side.tab, false);
   };
   const timer = setTimeout(done, ms);
@@ -2492,15 +2505,19 @@ document.addEventListener("touchmove", (e) => {
   if (!swipe) return;
   const p = e.touches[0], dx = p.clientX - swipe.x0, dy = p.clientY - swipe.y0;
   if (!swipe.locked) {
-    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-    if (!e.cancelable || Math.abs(dx) < 1.5 * Math.abs(dy)) return void (swipe = null); // vertical scroll
+    if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+    if (!e.cancelable || Math.abs(dx) < 1.1 * Math.abs(dy)) return void (swipe = null); // vertical scroll
     swipeStart();
+    if (e.cancelable) e.preventDefault();
+    swipe.x = swipe.sides[dx < 0 ? 1 : 0] ? dx : dx * 0.22;
+    swipePaint(swipe, swipe.x, 0);
+    return;
   }
   if (e.cancelable) e.preventDefault();
   swipe.v = (p.clientX - swipe.last) / Math.max(1, e.timeStamp - swipe.t);
   swipe.last = p.clientX; swipe.t = e.timeStamp;
   swipe.x = swipe.sides[dx < 0 ? 1 : 0] ? dx : dx * 0.22; // rubber band at the first and last tab
-  swipePaint(swipe, swipe.x, 0);
+  if (!swipeRaf) swipeRaf = requestAnimationFrame(() => { swipeRaf = 0; if (swipe?.locked) swipePaint(swipe, swipe.x, 0); });
 }, { passive: false });
 document.addEventListener("touchend", (e) => {
   if (!swipe) return;
